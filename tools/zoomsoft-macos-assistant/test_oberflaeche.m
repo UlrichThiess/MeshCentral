@@ -107,12 +107,12 @@ int main(int argc, const char *argv[]) {
         [view cacheDisplayInRect:view.bounds toBitmapImageRep:bitmap];
         // NSWindow paints its background separately from the content view.
         // Include it in the offscreen export so black labels stay visible.
-        NSImage *preview = [[NSImage alloc] initWithSize:view.bounds.size];
-        [preview lockFocus];
-        [[NSColor colorWithCalibratedWhite:0.95 alpha:1] setFill];
-        NSRectFill(view.bounds);
-        [bitmap drawInRect:view.bounds];
-        [preview unlockFocus];
+        NSImage *preview = [NSImage imageWithSize:view.bounds.size flipped:NO drawingHandler:^BOOL(NSRect rect) {
+            [[NSColor colorWithCalibratedWhite:0.95 alpha:1] setFill];
+            NSRectFill(rect);
+            [bitmap drawInRect:rect];
+            return YES;
+        }];
         NSBitmapImageRep *opaque = [[NSBitmapImageRep alloc] initWithData:preview.TIFFRepresentation];
         NSData *png = [opaque representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         check(png && [png writeToFile:[NSString stringWithUTF8String:argv[1]] atomically:YES], @"Window preview saved");
