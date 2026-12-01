@@ -105,7 +105,16 @@ int main(int argc, const char *argv[]) {
         [view layoutSubtreeIfNeeded];
         NSBitmapImageRep *bitmap = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
         [view cacheDisplayInRect:view.bounds toBitmapImageRep:bitmap];
-        NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        // NSWindow paints its background separately from the content view.
+        // Include it in the offscreen export so black labels stay visible.
+        NSImage *preview = [[NSImage alloc] initWithSize:view.bounds.size];
+        [preview lockFocus];
+        [[NSColor colorWithCalibratedWhite:0.95 alpha:1] setFill];
+        NSRectFill(view.bounds);
+        [bitmap drawInRect:view.bounds];
+        [preview unlockFocus];
+        NSBitmapImageRep *opaque = [[NSBitmapImageRep alloc] initWithData:preview.TIFFRepresentation];
+        NSData *png = [opaque representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         check(png && [png writeToFile:[NSString stringWithUTF8String:argv[1]] atomically:YES], @"Window preview saved");
         printf("%lu Cocoa UI checks passed. No agent or permission dialog started.\n", (unsigned long)checks);
     }
