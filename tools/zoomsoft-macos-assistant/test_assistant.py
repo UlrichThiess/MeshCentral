@@ -1,5 +1,6 @@
 """Portable lifecycle integration tests. No macOS permissions, services or network."""
 import importlib.util
+import agent_freigaben
 import ctypes
 import json
 import os
@@ -9,6 +10,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import struct
 import sys
 import tempfile
 import time
@@ -74,10 +76,69 @@ class SettingsTests(unittest.TestCase):
         info = build.app_info({"x86_64": "15.0", "arm64": "26.0"})
         for key in ("CFBundleName", "CFBundleDisplayName", "CFBundleSpokenName"):
             self.assertEqual(info[key], "Fernwartung | ZOOMsoft GmbH")
-        self.assertEqual(info["CFBundleVersion"], "1.3")
-        self.assertEqual(info["CFBundleShortVersionString"], "1.3")
+        self.assertEqual(info["CFBundleVersion"], "1.4")
+        self.assertEqual(info["CFBundleShortVersionString"], "1.4")
         self.assertEqual(info["CFBundleIdentifier"], "de.zoomsoft.fernwartung.assistant")
         self.assertIn("displayName=Fernwartung | ZOOMsoft GmbH\n", build.connection_settings(self.source))
+
+
+class AgentPermissionTests(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        data = bytearray(0x3000)
+        struct.pack_into(">II", data, 0, 0xCAFEBABE, 2)
+        for index, cpu in enumerate(agent_freigaben.CPUS):
+            base = (index + 1) * 0x1000
+            struct.pack_into(">iiIII", data, 8 + index * 20, cpu, 0, base, 0x400, 12)
+            struct.pack_into("<IiiIIIII", data, base, 0xFEEDFACF, cpu, 0, 2, 2, 168, 0, 0)
+            struct.pack_into("<II16sQQQQiiII", data, base + 32, 0x19, 152, b"__TEXT",
+                             0x100000000, 0x400, 0, 0x400, 7, 5, 1, 0)
+            struct.pack_into("<16s16sQQIIIIIIII", data, base + 104, b"__text", b"__TEXT",
+                             0x100000200, 0x80, 0x200, 2, 0, 0, 0x80000400, 0, 0, 0)
+            struct.pack_into("<IIII", data, base + 184, 0x26, 16, 0x300, 4)
+            data[base + 0x200:base + 0x280] = b"\x90" * 0x80
+            data[base + 0x300:base + 0x304] = b"\x80\x04\x40\0"
+        return data
+
+    @staticmethod
+    def listing(arch, start=0x100000200):
+        opcode = "callq" if arch == "x86_64" else "bl"
+        return "\n".join(f"{start + index * 4:016x} {opcode} 0x1234 ; symbol stub for: {name}"
+                         for index, name in enumerate(sorted(agent_freigaben.REQUIRED)))
+
+    def test_only_onboarding_entries_change_in_both_architectures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "agent"
+            original = bytes(self.fixture())
+            path.write_bytes(original)
+            changes = agent_freigaben.prepare_agent(path, self.listing)
+            result = path.read_bytes()
+            expected = bytearray(original)
+            for change in changes:
+                replacement = bytes.fromhex(change["return"])
+                expected[change["offset"]:change["offset"] + len(replacement)] = replacement
+            self.assertEqual(result, expected)
+            self.assertEqual(len(result), len(original))
+            self.assertEqual({change["arch"] for change in changes}, {"x86_64", "arm64"})
+
+    def test_ambiguous_or_missing_routine_leaves_the_entire_copy_unchanged(self):
+        for ambiguous in (False, True):
+            with self.subTest(ambiguous=ambiguous), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "agent"
+                original = bytes(self.fixture())
+                path.write_bytes(original)
+                def listing(arch):
+                    if arch == "x86_64":
+                        return self.listing(arch)
+                    return self.listing(arch) + "\n" + self.listing(arch, 0x100000240) if ambiguous else ""
+                with self.assertRaises(ValueError):
+                    agent_freigaben.prepare_agent(path, listing)
+                self.assertEqual(path.read_bytes(), original)
+
+    def test_invalid_or_truncated_macho_is_rejected(self):
+        for data in (b"Not an agent", self.fixture()[:0x1100]):
+            with self.subTest(length=len(data)), self.assertRaises(ValueError):
+                agent_freigaben.architectures(data)
 
 
 class FileAccessTests(unittest.TestCase):

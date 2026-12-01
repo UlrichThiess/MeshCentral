@@ -13,13 +13,14 @@ import subprocess
 import sys
 import tempfile
 from urllib.parse import urlsplit
+from agent_freigaben import prepare_agent
 
 ROOT = Path(__file__).resolve().parent
 PRODUCT = "Fernwartung | ZOOMsoft GmbH"
 APP_NAME = PRODUCT + ".app"
 BUNDLE_ID = "de.zoomsoft.fernwartung.assistant"
 VOLUME = PRODUCT
-VERSION = "1.3"
+VERSION = "1.4"
 NETWORK_KEYS = {
     "MeshName", "MeshType", "MeshID", "ServerID", "MeshServer",
     "WebProxy", "autoproxy", "ignoreProxyFile",
@@ -189,7 +190,7 @@ def main():
     parser.add_argument("--vorlage", type=Path, default=Path.home() / "Downloads/MeshAgent-Fernwartung-signed.pkg")
     parser.add_argument("--agent", type=Path, help="Alternativ: vorhandener Universal-Agent")
     parser.add_argument("--konfiguration", type=Path, help="Zugehörige meshagent.msh bei --agent")
-    parser.add_argument("--ausgabe", type=Path, default=Path.home() / "Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.3")
+    parser.add_argument("--ausgabe", type=Path, default=Path.home() / "Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.4")
     parser.add_argument("--app-zertifikat", default=shared.APP_IDENTITY)
     parser.add_argument("--notarprofil", default="meshcentral-notary")
     args = parser.parse_args()
@@ -214,6 +215,9 @@ def main():
     resources.mkdir()
     shutil.copy2(agent, executable / "meshagent")
     (executable / "meshagent").chmod(0o755)
+    permissions_changes = prepare_agent(executable / "meshagent")
+    print("Automatische MeshAgent-Freigabeabfragen durch die Schalter ersetzt:",
+          ", ".join(item["arch"] for item in permissions_changes), flush=True)
     shared.write(resources / "meshagent.msh", settings)
     shutil.copy2(shared.icon(working), resources / "AppIcon.icns")
     shared.plist(app / "Contents/Info.plist", app_info(minimums))
@@ -245,6 +249,8 @@ def main():
         "produkt": PRODUCT, "bundle_id": BUNDLE_ID, "version": VERSION,
         "mindestversionen": minimums,
         "agent_quelle_sha256": hashlib.sha256(agent.read_bytes()).hexdigest(),
+        "freigabeabfragen": "Nur nach Einschalten des jeweiligen Schalters",
+        "agent_anpassungen": permissions_changes,
         "datenverzeichnis": "~/Library/Application Support/" + BUNDLE_ID,
         "agent_modus": "connect --configUsesCWD=1 --disableUpdate=1",
         "bildschirm_modus": "-kvmagent /tmp/meshagent-kvm-<uid>.sock (nur während der Sitzung)",

@@ -9,7 +9,6 @@
 #include "Verbindungsstatus.h"
 
 static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
-static NSString *const DateipruefungAngefordert = @"ZOOMsoftStandardordnerPruefen";
 
 @interface Assistant : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @property(nonatomic, strong) NSWindow *window;
@@ -21,6 +20,7 @@ static NSString *const DateipruefungAngefordert = @"ZOOMsoftStandardordnerPruefe
 @property(nonatomic, strong) NSSwitch *screenSwitch;
 @property(nonatomic, strong) NSSwitch *inputSwitch;
 @property(nonatomic, strong) NSSwitch *fileSwitch;
+@property(nonatomic, strong) NSButton *showAppButton;
 @property(nonatomic, strong) NSButton *retryButton;
 @property(nonatomic, strong) NSTask *guardian;
 @property(nonatomic, strong) NSPipe *control;
@@ -45,10 +45,10 @@ static NSString *const DateipruefungAngefordert = @"ZOOMsoftStandardordnerPruefe
 - (BOOL)inputPermission;
 - (void)requestScreenPermission;
 - (void)requestInputPermission;
-- (void)rememberFileCheck;
 - (void)checkFiles;
 - (void)showFileAccess;
 - (BOOL)openSettingsURL:(NSURL *)url;
+- (void)showAppInFinder:(NSURL *)url;
 @end
 
 @implementation Assistant
@@ -56,7 +56,8 @@ static NSString *const DateipruefungAngefordert = @"ZOOMsoftStandardordnerPruefe
     self = [super init];
     if (self) {
         _fileAccess = ZS_DATEIEN_UNBEKANNT;
-        _fileCheckRequested = [[NSUserDefaults standardUserDefaults] boolForKey:DateipruefungAngefordert];
+        // Each launch requires a fresh deliberate file-switch action.
+        _fileCheckRequested = NO;
     }
     return self;
 }
@@ -76,13 +77,13 @@ static NSString *const DateipruefungAngefordert = @"ZOOMsoftStandardordnerPruefe
     return button;
 }
 
-- (NSSwitch *)permissionSwitch:(NSString *)title action:(SEL)action y:(CGFloat)y {
-    [self label:title x:28 y:y width:340 height:25];
+- (NSSwitch *)permissionSwitch:(NSString *)title action:(SEL)action y:(CGFloat)y labelWidth:(CGFloat)width {
+    [self label:title x:28 y:y width:width height:25];
     NSSwitch *control = [[NSSwitch alloc] initWithFrame:NSMakeRect(520, y - 2, 52, 28)];
     control.target = self;
     control.action = action;
     control.accessibilityLabel = title;
-    control.toolTip = @"Freigabe in den macOS-Systemeinstellungen ein- oder ausschalten.";
+    control.toolTip = @"Einschalten öffnet die zugehörigen macOS-Systemeinstellungen. Den Entzug einer Freigabe bestätigen Sie dort selbst.";
     [self.window.contentView addSubview:control];
     return control;
 }
@@ -173,14 +174,15 @@ static NSString *const DateipruefungAngefordert = @"ZOOMsoftStandardordnerPruefe
     self.status.font = [NSFont boldSystemFontOfSize:17];
     NSString *computer = [NSHost currentHost].localizedName ?: [NSProcessInfo processInfo].hostName;
     [self label:[@"Rechner: " stringByAppendingString:computer] x:28 y:266 width:540 height:22];
-    self.screenSwitch = [self permissionSwitch:@"Bildschirmaufnahme" action:@selector(bildschirm:) y:212];
+    self.screenSwitch = [self permissionSwitch:@"Bildschirmaufnahme" action:@selector(bildschirm:) y:212 labelWidth:340];
     self.screenStatus = [self permissionStatusAt:212];
-    self.inputSwitch = [self permissionSwitch:@"Bedienung" action:@selector(bedienung:) y:168];
+    self.inputSwitch = [self permissionSwitch:@"Bedienung" action:@selector(bedienung:) y:168 labelWidth:340];
     self.inputStatus = [self permissionStatusAt:168];
-    self.fileSwitch = [self permissionSwitch:@"Dateiübertragung" action:@selector(dateien:) y:124];
+    self.fileSwitch = [self permissionSwitch:@"Dateiübertragung" action:@selector(dateien:) y:124 labelWidth:180];
+    self.showAppButton = [self button:@"App im Finder zeigen" action:@selector(appZeigen:) x:220 y:120 width:152];
     self.fileStatus = [self permissionStatusAt:124];
     self.fileSwitch.toolTip = @"Öffnet „Festplattenvollzugriff“. Die Anzeige prüft den Zugriff auf Schreibtisch, Dokumente und Downloads; weitere Ordner können eigene Freigaben benötigen.";
-    self.permissionHint = [self label:@"Freigaben in den Systemeinstellungen ein- oder ausschalten.\nNach einer Änderung kann ein Neustart der App nötig sein."
+    self.permissionHint = [self label:@"Einschalten öffnet die zugehörigen Systemeinstellungen.\nNach einer Änderung kann ein Neustart der App nötig sein."
         x:28 y:72 width:544 height:38];
     self.permissionHint.textColor = NSColor.secondaryLabelColor;
     self.retryButton = [self button:@"Erneut verbinden" action:@selector(erneut:) x:28 y:24 width:180];
@@ -257,7 +259,8 @@ static NSString *const DateipruefungAngefordert = @"ZOOMsoftStandardordnerPruefe
 - (void)bildschirm:(NSSwitch *)sender {
     BOOL enable = sender.state == NSControlStateValueOn;
     [self permissions]; // The click does not grant or revoke a macOS permission.
-    if (enable && ![self screenPermission]) { [self requestScreenPermission]; }
+    if (!enable) { return; }
+    if (![self screenPermission]) { [self requestScreenPermission]; }
     [self openPrivacySettings:@"Privacy_ScreenCapture"];
     [self permissions];
 }
@@ -265,23 +268,29 @@ static NSString *const DateipruefungAngefordert = @"ZOOMsoftStandardordnerPruefe
 - (void)bedienung:(NSSwitch *)sender {
     BOOL enable = sender.state == NSControlStateValueOn;
     [self permissions];
-    if (enable && ![self inputPermission]) { [self requestInputPermission]; }
+    if (!enable) { return; }
+    if (![self inputPermission]) { [self requestInputPermission]; }
     [self openPrivacySettings:@"Privacy_Accessibility"];
     [self permissions];
 }
 
-- (void)rememberFileCheck {
+- (void)dateien:(NSSwitch *)sender {
+    BOOL enable = sender.state == NSControlStateValueOn;
+    [self showFileAccess];
+    if (!enable) { return; }
     self.fileCheckRequested = YES;
-    // Remember permission to check, never a purported macOS grant.
-    [[NSUserDefaults standardUserDefaults] setBool:YES forKey:DateipruefungAngefordert];
+    self.waitingForFileSettings = YES;
+    self.permissionHint.stringValue = @"Fehlt die App bei „Festplattenvollzugriff“? Mit „+“ hinzufügen.\n„App im Finder zeigen“ markiert die richtige App.";
+    [self openPrivacySettings:@"Privacy_AllFiles"];
 }
 
-- (void)dateien:(NSSwitch *)sender {
+- (void)showAppInFinder:(NSURL *)url {
+    [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[url]];
+}
+
+- (void)appZeigen:(id)sender {
     (void)sender;
-    [self rememberFileCheck];
-    self.waitingForFileSettings = YES;
-    [self showFileAccess];
-    [self openPrivacySettings:@"Privacy_AllFiles"];
+    [self showAppInFinder:NSBundle.mainBundle.bundleURL];
 }
 
 - (void)applicationDidBecomeActive:(NSNotification *)notification {

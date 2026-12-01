@@ -10,6 +10,7 @@ COCOA=(-fobjc-arc -fblocks -framework Cocoa -framework ApplicationServices -fram
 /usr/bin/xcrun clang "${UNIVERSAL[@]}" "${COCOA[@]}" "$ROOT/test_oberflaeche.m" -o "$AUSGABE/Oberflaechenpruefung"
 /usr/bin/xcrun clang "${UNIVERSAL[@]}" -fobjc-arc -framework Cocoa "$ROOT/DMGHintergrund.m" -o "$AUSGABE/DMGHintergrund"
 python3 "$ROOT/test_assistant.py"
+python3 "$ROOT/test_agent_freigaben_macos.py"
 "$AUSGABE/Oberflaechenpruefung" "$AUSGABE/Fenstervorschau.png" "$ROOT/../zoomsoft-macos/assets/ZOOMsoft.png"
 "$AUSGABE/DMGHintergrund" "$ROOT/../zoomsoft-macos/assets/ZOOMsoft.png" "$AUSGABE/DMG-Vorschau.png"
 printf 'macOS-Pruefungen erfolgreich. Vorschauen: %s\n' "$AUSGABE"

@@ -11,6 +11,8 @@
 @property(nonatomic, assign) NSUInteger inputRequests;
 @property(nonatomic, assign) BOOL settingsUnavailable;
 @property(nonatomic, strong) NSMutableArray<NSURL *> *openedURLs;
+@property(nonatomic, strong) NSURL *revealedApp;
+@property(nonatomic, assign) NSUInteger fileChecks;
 @end
 
 @implementation TestAssistant
@@ -18,8 +20,8 @@
 - (BOOL)inputPermission { return self.inputAllowed; }
 - (void)requestScreenPermission { ++self.screenRequests; }
 - (void)requestInputPermission { ++self.inputRequests; }
-- (void)checkFiles { /* File-system access is tested separately with fixtures. */ }
-- (void)rememberFileCheck { self.fileCheckRequested = YES; }
+- (void)checkFiles { ++self.fileChecks; }
+- (void)showAppInFinder:(NSURL *)url { self.revealedApp = url; }
 - (BOOL)openSettingsURL:(NSURL *)url {
     [self.openedURLs addObject:url];
     return !self.settingsUnavailable;
@@ -38,12 +40,21 @@ int main(int argc, const char *argv[]) {
         NSApplication *application = [NSApplication sharedApplication];
         [application setActivationPolicy:NSApplicationActivationPolicyRegular];
         application.applicationIconImage = [[NSImage alloc] initWithContentsOfFile:[NSString stringWithUTF8String:argv[2]]];
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        NSDictionary *arguments = [defaults volatileDomainForName:NSArgumentDomain];
+        NSMutableDictionary *legacy = [arguments mutableCopy];
+        legacy[@"ZOOMsoftStandardordnerPruefen"] = @YES;
+        [defaults setVolatileDomain:legacy forName:NSArgumentDomain];
         TestAssistant *app = [[TestAssistant alloc] init];
-        app.fileCheckRequested = NO;
+        [defaults setVolatileDomain:arguments forName:NSArgumentDomain];
+        check(!app.fileCheckRequested, @"Legacy saved preference cannot request file access on launch");
         app.openedURLs = [NSMutableArray array];
         [app menu];
         [app buildWindow];
         [app permissions];
+        [app applicationDidBecomeActive:nil];
+        check(app.openedURLs.count == 0 && app.screenRequests == 0 && app.inputRequests == 0 && app.fileChecks == 0,
+              @"Launch and activation do not request consent or open Settings");
         check([app.window.title isEqualToString:@"Fernwartung | ZOOMsoft GmbH"], @"Corrected window title");
         check(app.screenSwitch.state == NSControlStateValueOff && [app.screenStatus.stringValue isEqualToString:@"Aus"], @"Screen denied");
         check(app.inputSwitch.state == NSControlStateValueOff && [app.inputStatus.stringValue isEqualToString:@"Aus"], @"Input denied");
@@ -58,8 +69,10 @@ int main(int argc, const char *argv[]) {
         [app permissions];
         check(app.screenSwitch.state == NSControlStateValueOn, @"Screen grant refresh");
         app.screenSwitch.state = NSControlStateValueOff;
+        NSUInteger settingsBeforeOff = app.openedURLs.count;
         [app.screenSwitch sendAction:app.screenSwitch.action to:app.screenSwitch.target];
-        check(app.screenRequests == 1 && app.screenSwitch.state == NSControlStateValueOn, @"Disabling opens settings without pretending to revoke screen access");
+        check(app.screenRequests == 1 && app.openedURLs.count == settingsBeforeOff, @"Screen off does not open Settings or request consent");
+        check(app.screenSwitch.state == NSControlStateValueOn, @"Screen grant remains honest until revoked in macOS");
 
         app.inputSwitch.state = NSControlStateValueOn;
         [app.inputSwitch sendAction:app.inputSwitch.action to:app.inputSwitch.target];
@@ -69,23 +82,40 @@ int main(int argc, const char *argv[]) {
         app.inputAllowed = YES;
         [app permissions];
         app.inputSwitch.state = NSControlStateValueOff;
+        settingsBeforeOff = app.openedURLs.count;
         [app.inputSwitch sendAction:app.inputSwitch.action to:app.inputSwitch.target];
-        check(app.inputRequests == 1 && app.inputSwitch.state == NSControlStateValueOn, @"Disabling opens settings without pretending to revoke input access");
+        check(app.inputRequests == 1 && app.openedURLs.count == settingsBeforeOff, @"Input off does not open Settings or request consent");
+
+        app.fileSwitch.state = NSControlStateValueOff;
+        settingsBeforeOff = app.openedURLs.count;
+        [app.fileSwitch sendAction:app.fileSwitch.action to:app.fileSwitch.target];
+        check(!app.fileCheckRequested && app.openedURLs.count == settingsBeforeOff, @"File off does not begin a file check or open Settings");
 
         app.fileSwitch.state = NSControlStateValueOn;
         [app.fileSwitch sendAction:app.fileSwitch.action to:app.fileSwitch.target];
         check(app.fileCheckRequested && app.waitingForFileSettings, @"File check follows deliberate user action");
         check([app.openedURLs.lastObject.absoluteString hasSuffix:@"?Privacy_AllFiles"], @"Full Disk Access settings route");
         check(app.fileSwitch.state == NSControlStateValueOff, @"Opening file settings alone is not a grant");
+        check([app.permissionHint.stringValue containsString:@"„+“"], @"Missing Full Disk Access entry has an add-app instruction");
+        NSUInteger settingsBeforeFinder = app.openedURLs.count;
+        [app.showAppButton sendAction:app.showAppButton.action to:app.showAppButton.target];
+        check([app.revealedApp isEqual:NSBundle.mainBundle.bundleURL], @"Finder reveals the actual running bundle");
+        check(app.openedURLs.count == settingsBeforeFinder, @"Finder help does not open Settings");
         app.fileAccess = ZS_DATEIEN_EIN;
         [app permissions];
         check(app.fileSwitch.state == NSControlStateValueOn && [app.fileStatus.stringValue isEqualToString:@"Ein"], @"Confirmed standard-folder access");
+        app.fileSwitch.state = NSControlStateValueOff;
+        settingsBeforeOff = app.openedURLs.count;
+        [app.fileSwitch sendAction:app.fileSwitch.action to:app.fileSwitch.target];
+        check(app.openedURLs.count == settingsBeforeOff && app.fileSwitch.state == NSControlStateValueOn,
+              @"File off does not open Settings or falsely revoke the grant");
         app.fileAccess = ZS_DATEIEN_AUS;
         [app permissions];
         check(app.fileSwitch.state == NSControlStateValueOff && [app.fileStatus.stringValue isEqualToString:@"Aus"], @"Denied standard-folder access");
 
         app.settingsUnavailable = YES;
         NSUInteger before = app.openedURLs.count;
+        app.fileSwitch.state = NSControlStateValueOn;
         [app dateien:app.fileSwitch];
         check(app.openedURLs.count == before + 2, @"Legacy settings URL fallback");
         check([app.permissionHint.stringValue containsString:@"Datenschutz & Sicherheit"], @"Visible manual fallback if Settings cannot open");
@@ -97,7 +127,7 @@ int main(int argc, const char *argv[]) {
         app.screenAllowed = YES;
         app.inputAllowed = NO;
         app.fileAccess = ZS_DATEIEN_UNBEKANNT;
-        app.permissionHint.stringValue = @"Freigaben in den Systemeinstellungen ein- oder ausschalten.\nNach einer Änderung kann ein Neustart der App nötig sein.";
+        app.permissionHint.stringValue = @"Fehlt die App bei „Festplattenvollzugriff“? Mit „+“ hinzufügen.\n„App im Finder zeigen“ markiert die richtige App.";
         [app permissions];
         app.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
         [app.window displayIfNeeded];

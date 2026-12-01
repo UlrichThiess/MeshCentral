@@ -19,10 +19,14 @@ Socket wird vor dem Start entfernt; fremde Dateien werden nicht überschrieben.
 Die Statusanzeige liest Agentenausgaben sofort und erkennt die bestätigte
 Verbindung auch ohne die optionale Debugmeldung „Authentication Complete…“.
 
-Version **1.3** korrigiert den Namen zu **Fernwartung | ZOOMsoft GmbH**, ergänzt
-**Dateiübertragung** und ersetzt die Freigabe-Schaltflächen durch drei native
-Ein-/Aus-Schalter. App, Fenster, macOS-Anzeigen, DMG-Name und DMG-Hintergrund
-verwenden den korrigierten Namen. Die Bundle-ID bleibt erhalten, damit
+Version **1.4** öffnet die Freigabeeinstellungen ausschließlich nach dem bewussten
+Einschalten des jeweiligen Schalters. Weder App-Start, Statusaktualisierung noch
+Ausschalten öffnen die Systemeinstellungen. Der eingebettete Agent stellt beim
+Verbindungsstart keine eigenen Freigabeanfragen mehr. „App im Finder zeigen“
+hilft, die laufende App zum Festplattenvollzugriff hinzuzufügen.
+
+Der in Version 1.3 korrigierte Name **Fernwartung | ZOOMsoft GmbH** und die drei
+Schalter bleiben erhalten. Die Bundle-ID bleibt ebenfalls erhalten, damit
 Geräteidentität und Freigaben weiter zugeordnet werden können.
 
 Das Sitzungsprotokoll bleibt entfernt. Eine vorhandene `sitzung.log` aus Version
@@ -51,7 +55,7 @@ Aus dem Repository-Stamm auf dem Mac ausführen:
 
 ```bash
 bash tools/zoomsoft-macos-assistant/Erstellen.command \
-  --ausgabe "$HOME/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.3"
+  --ausgabe "$HOME/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.4"
 ```
 
 Bei einem weiteren Build einen neuen Ausgabeordner angeben. Standardvorlage ist
@@ -81,7 +85,7 @@ ein angeheftetes Notarisierungsticket für den Offline-Start.
 Ergebnis:
 
 ```text
-~/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.3/Fernwartung-ZOOMsoft-GmbH.dmg
+~/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.4/Fernwartung-ZOOMsoft-GmbH.dmg
 ```
 
 Zusätzlich entstehen eine SHA-256-Prüfsumme und ein Erstellungsbericht. Die
@@ -101,18 +105,28 @@ deinem MeshCentral-Server.
 | Bedienung | Bedienungshilfen | Öffentliche macOS-Statusabfrage |
 | Dateiübertragung | Festplattenvollzugriff | Geprüfter Lese-/Schreibzugriff auf vorhandene Standardordner: Schreibtisch, Dokumente, Downloads |
 
-Ein Klick auf einen Schalter öffnet die zugehörigen Systemeinstellungen. Dort
-erteilt oder entzieht der Benutzer die Freigabe. Der Klick allein setzt die
-Anzeige nicht auf „Ein“ und täuscht beim Ausschalten keinen Entzug vor. Nach der
-Rückkehr zur App werden die Anzeigen aktualisiert. macOS kann einen Neustart der
-App verlangen, bevor eine Änderung für den laufenden Prozess gilt.
+Nur das Einschalten eines Schalters öffnet die zugehörigen Systemeinstellungen.
+Dort erteilt oder entzieht der Benutzer die Freigabe. Beim Ausschalten wird kein
+Einstellungsfenster geöffnet. Der Klick allein setzt die Anzeige nicht auf „Ein“
+und täuscht keinen Entzug vor: Solange eine Freigabe in macOS aktiv ist, zeigt
+der Schalter weiterhin „Ein“. Nach der Rückkehr zur App werden die Anzeigen
+aktualisiert. macOS kann einen Neustart der App verlangen, bevor eine Änderung
+für den laufenden Prozess gilt.
+
+**Die App fehlt beim Festplattenvollzugriff:** In den Systemeinstellungen unter
+„Datenschutz & Sicherheit > Festplattenvollzugriff“ auf **+** klicken und die
+App **Fernwartung | ZOOMsoft GmbH.app** aus „Programme“ hinzufügen. Alternativ die
+App aus Finder in die Liste ziehen. **App im Finder zeigen** markiert genau die
+laufende App; es öffnet keine Systemeinstellungen. Die App fügt sich nicht selbst
+zur Freigabeliste hinzu und erteilt sich keine Rechte.
 
 Für Festplattenvollzugriff stellt Apple keine allgemeine, zuverlässige öffentliche
 Statusabfrage bereit. Deshalb prüft der Client die für normale Dateiübertragung
 relevanten Standardordner. Die Prüfung beginnt erst, nachdem der Benutzer den
-Dateiübertragungsschalter betätigt hat; vorher steht dort „Prüfen“. Die App merkt
-sich nur, dass diese Prüfung angefordert wurde, und prüft bei späteren Starts
-erneut. Sie öffnet die Ordner kurz, ohne Inhalte aufzulisten, Dateien zu lesen
+Dateiübertragungsschalter in der aktuellen App-Sitzung eingeschaltet hat; vorher
+steht dort „Prüfen“. Eine in Version 1.3 gespeicherte Anforderung löst bei einem
+neuen App-Start keine automatische Ordnerprüfung mehr aus. Die App öffnet die
+Ordner kurz, ohne Inhalte aufzulisten, Dateien zu lesen
 oder etwas zu verändern. Falls kein verlässliches Ergebnis möglich ist, bleibt
 „Prüfen“ sichtbar. macOS kann bei der ersten Prüfung einzelne Ordnerfreigaben
 abfragen, wenn kein Festplattenvollzugriff besteht.
@@ -149,12 +163,14 @@ Abschalttest muss dieser unabhängig beendet sein.
 | --- | --- |
 | `Assistant.m` | Native Oberfläche, Freigaben und App-Lebenszyklus |
 | `Dateizugriff.h` | Konservative Zugriffsprüfung für die Standardordner |
+| `agent_freigaben.py` | Abgrenzung der Agent-Startabfrage und Verlagerung der Freigabeanfragen in die UI |
 | `Verbindungsstatus.h` | Erkennung der Verbindungs- und Fehlermeldungen |
 | `Sitzungswaechter.c` | Bildschirmprozess, Agent, Elternüberwachung und Aufräumen der Sitzung |
 | `DMGHintergrund.m` | Deutscher DMG-Hintergrund mit Logo und Pfeil |
 | `erstellen.py` | Konfiguration, Universal-Build, Signatur, DMG-Ansicht und Notarisierung |
 | `test_assistant.py` | Prozess- und Konfigurationstests ohne Netzwerk oder Installation |
 | `test_oberflaeche.m` | Native Schalter-, Status- und Systemeinstellungsprüfungen mit Testdaten |
+| `test_agent_freigaben_macos.py` | Ausführbarer Test der Agent-Anpassung mit harmlosen Universal-Mach-O-Fixtures |
 | `Pruefen.command` | Universal-Kompilierung, Tests und Fenster-/DMG-Vorschau ohne Signatur |
 
 Die Prozessprüfungen starten echte isolierte Testprogramme. Sie prüfen das Ende
@@ -194,7 +210,7 @@ Auf dem Mac lokal ausführbar:
 bash tools/zoomsoft-macos-assistant/Pruefen.command
 ```
 
-**Für Version 1.3 auf deinem Mac erforderlich:** Apple-Signierung und Notarisierung
+**Für Version 1.4 auf deinem Mac erforderlich:** Apple-Signierung und Notarisierung
 sowie der vollständige Funktionstest mit den echten macOS-Freigaben und dem realen
 Agenten. Automatische Tests mit simulierten Freigaben ersetzen diesen Test nicht.
 
@@ -202,7 +218,10 @@ Vor dem Kundeneinsatz auf einem Test-Mac prüfen:
 
 1. DMG öffnen: Logo, Anleitung und beide Symbole prüfen; App nach Programme ziehen.
 2. App öffnen: auf dem Server muss der temporäre Client erscheinen.
-3. Alle drei Schalter anklicken und die passende Seite in den Systemeinstellungen prüfen.
+3. App-Start, Reaktivierung und Ausschalten dürfen die Systemeinstellungen nicht
+   öffnen. Jeden Schalter einschalten und die passende Einstellungsseite prüfen.
+   Wenn die App beim Festplattenvollzugriff fehlt: mit + hinzufügen; der
+   Finder-Hilfeknopf muss die laufende App markieren.
 4. Bildschirmaufnahme, Bedienung und Dateizugriff erlauben, gegebenenfalls App neu starten.
    Bildschirm, Maus, Tastatur und Dateiübertragungen aus Schreibtisch, Dokumenten
    und Downloads sowie Wiederverbindung nach Netzunterbrechung testen. Freigaben
@@ -213,10 +232,32 @@ Vor dem Kundeneinsatz auf einem Test-Mac prüfen:
 
 ## Technische Grundlagen
 
+Die unveränderte Agentvorlage ruft in `MeshAgent_Create` zunächst
+`kvm_check_permission` auf. Diese Routine fordert Bildschirm- und Bedienungsrechte
+an und öffnet bei fehlendem Festplattenvollzugriff die Systemeinstellungen,
+unabhängig von den Schaltern der App.
+
+Der Builder ersetzt deshalb ausschließlich den Einstieg dieser Routine in der
+**kopierten** Universal-Datei durch eine Rückkehranweisung. Er erkennt sie über
+die Mach-O-Funktionsgrenzen und die eindeutige Kombination ihrer drei
+Freigabe-API-Aufrufe in Apples Disassemblierung. Beide Architekturen müssen
+eindeutig erkennbar sein; andernfalls bricht die Erstellung vor der Änderung ab.
+Die Originalvorlage bleibt erhalten. Der angepasste Agent wird anschließend
+neu signiert und mit der App notarisiert; die Änderungen stehen im
+Erstellungsbericht. Die eigentlichen macOS-Zugriffskontrollen beim Aufnehmen,
+Bedienen und Übertragen bleiben wirksam.
+
+Ein nativer Integrationstest verwendet eine kleine eigene Testbibliothek mit den
+gleichen drei Funktionsnamen, die lediglich Aufrufe zählt. Vor der Anpassung
+meldet die Fixture drei Aufrufe, danach keinen. Der Test verwendet keine echten
+Freigabe-APIs und prüft auch den Umgang mit gestrippter Universal-Software und
+die anschließende Codesignatur.
+
 - [MeshAgent-Konsole und temporärer Modus](https://github.com/Ylianst/MeshAgent/blob/26846b1c7f0841d71938f6bebc96eef5a947d217/meshconsole/main.c)
 - [Konfiguration, Update-Sperre und Verbindungsstatus](https://github.com/Ylianst/MeshAgent/blob/26846b1c7f0841d71938f6bebc96eef5a947d217/meshcore/agentcore.c)
 - [macOS-Bildschirmprozess und Benutzer-Socket](https://github.com/Ylianst/MeshAgent/blob/26846b1c7f0841d71938f6bebc96eef5a947d217/meshcore/KVM/MacOS/mac_kvm.c)
 - [Apples Paketierung von Mac-Software](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)
 - [Apples Notarisierungsablauf](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
 - [Dateizugriff und Festplattenvollzugriff](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox)
+- [Automatische Startabfrage im Agenten](https://github.com/Ylianst/MeshAgent/blob/26846b1c7f0841d71938f6bebc96eef5a947d217/meshcore/KVM/MacOS/mac_kvm.c)
 - [Apple DTS zur fehlenden allgemeinen FDA-Statusabfrage](https://developer.apple.com/forums/thread/835851)
