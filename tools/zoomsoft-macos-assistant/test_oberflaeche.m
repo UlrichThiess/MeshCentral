@@ -52,7 +52,7 @@ int main(int argc, const char *argv[]) {
         [app menu];
         [app buildWindow];
         [app permissions];
-        [app applicationDidBecomeActive:nil];
+        [app applicationDidBecomeActive:[NSNotification notificationWithName:NSApplicationDidBecomeActiveNotification object:application]];
         check(app.openedURLs.count == 0 && app.screenRequests == 0 && app.inputRequests == 0 && app.fileChecks == 0,
               @"Launch and activation do not request consent or open Settings");
         check([app.window.title isEqualToString:@"Fernwartung | ZOOMsoft GmbH"], @"Corrected window title");
