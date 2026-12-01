@@ -19,12 +19,10 @@ Socket wird vor dem Start entfernt; fremde Dateien werden nicht überschrieben.
 Die Statusanzeige liest Agentenausgaben sofort und erkennt die bestätigte
 Verbindung auch ohne die optionale Debugmeldung „Authentication Complete…“.
 
-Version **1.5** überlässt die erste Nachfrage für Bildschirmaufnahme und Bedienung
-dem macOS-Dialog. Die App öffnet daneben kein Einstellungsfenster. Nur der Klick
-auf **Systemeinstellungen öffnen** im Hinweis führt zu den Einstellungen.
-Dateiübertragung erhält einen eigenen Hinweis mit derselben Schaltfläche und
-**Abbrechen**. Beim Wunsch, eine aktive Freigabe auszuschalten, erklärt ein
-Hinweis den erforderlichen manuellen Entzug in macOS.
+Version **1.6** öffnet beim Ein- und Ausschalten jedes der drei Schalter direkt
+die passende Seite der macOS-Systemeinstellungen. Es gibt keine vorgeschalteten
+App-Hinweise und keine zusätzlich angeforderten macOS-Freigabedialoge. Die
+Freigabe wird direkt in den Systemeinstellungen geändert.
 
 Weder App-Start noch Statusaktualisierung öffnen die Systemeinstellungen. Der
 eingebettete Agent stellt beim Verbindungsstart keine eigenen Freigabeanfragen
@@ -61,7 +59,7 @@ Aus dem Repository-Stamm auf dem Mac ausführen:
 
 ```bash
 bash tools/zoomsoft-macos-assistant/Erstellen.command \
-  --ausgabe "$HOME/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.5"
+  --ausgabe "$HOME/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.6"
 ```
 
 Bei einem weiteren Build einen neuen Ausgabeordner angeben. Standardvorlage ist
@@ -91,7 +89,7 @@ ein angeheftetes Notarisierungsticket für den Offline-Start.
 Ergebnis:
 
 ```text
-~/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.5/Fernwartung-ZOOMsoft-GmbH.dmg
+~/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.6/Fernwartung-ZOOMsoft-GmbH.dmg
 ```
 
 Zusätzlich entstehen eine SHA-256-Prüfsumme und ein Erstellungsbericht. Die
@@ -111,27 +109,20 @@ deinem MeshCentral-Server.
 | Bedienung | Bedienungshilfen | Öffentliche macOS-Statusabfrage |
 | Dateiübertragung | Festplattenvollzugriff | Geprüfter Lese-/Schreibzugriff auf vorhandene Standardordner: Schreibtisch, Dokumente, Downloads |
 
-Beim ersten Einschalten von Bildschirmaufnahme oder Bedienung wird ausschließlich
-die macOS-Freigabenachfrage angefordert. Die App öffnet keine Einstellungsseite
-zusätzlich zum Systemdialog. Dort entscheidet der Benutzer zwischen dem Öffnen
-der Systemeinstellungen und der Ablehnung. Falls macOS nach einer früheren
-Ablehnung keinen Hinweis mehr zeigt, öffnet ein erneutes Einschalten einen
-eigenen Hinweis mit einem ausdrücklich zu bestätigenden Einstellungszugang.
+Jede Betätigung eines Schalters öffnet sofort seine zugehörige Einstellungsseite,
+unabhängig von der Richtung. Die App fordert dabei keine zusätzliche
+Freigabenachfrage an und zeigt keinen Bestätigungsdialog.
 
-Für Dateiübertragung wird sofort ein eigener Hinweis gezeigt. **Abbrechen**
-öffnet keine Einstellungen und beginnt keine neue Ordnerprüfung. Erst
-**Systemeinstellungen öffnen** führt zum Festplattenvollzugriff und erlaubt die
-anschließende Zugriffsprüfung in dieser App-Sitzung.
-
-Öffentliche App-APIs stellen kein direktes Ein-/Ausschalten dieser macOS-Freigaben
-bereit. `tccutil reset` könnte die gespeicherte Entscheidung entfernen, entspricht
-aber keinem normalen Ausschalten des Systemschalters und wird von dieser App
-nicht aufgerufen. Beim Ausschalten einer aktiven Freigabe erklärt ein eigener
-Hinweis den manuellen Entzug. **Abbrechen** lässt alles unverändert; erst
-**Systemeinstellungen öffnen** öffnet die betreffende Seite. Solange die Freigabe
-in macOS aktiv ist, zeigt der Schalter weiterhin „Ein“. Nach der Rückkehr zur App
+Die Berechtigung selbst wird in den Systemeinstellungen ein- oder ausgeschaltet.
+Der App-Schalter zeigt den ermittelten Freigabestatus weiter an: Solange eine
+Freigabe in macOS aktiv ist, bleibt die Anzeige „Ein“. Nach der Rückkehr zur App
 werden die Anzeigen aktualisiert. macOS kann einen Neustart der App verlangen,
-bevor eine Änderung für den laufenden Prozess gilt.
+bevor eine Änderung für den laufenden Prozess gilt. Die App setzt keine
+Berechtigungen mit `tccutil` zurück.
+
+Fehlt die App in einer Freigabeliste, kann sie dort über **+** hinzugefügt werden.
+**App im Finder zeigen** markiert die laufende App für die Auswahl. Die App trägt
+sich nicht automatisch ein und erteilt sich keine Rechte.
 
 **Die App fehlt beim Festplattenvollzugriff:** In den Systemeinstellungen unter
 „Datenschutz & Sicherheit > Festplattenvollzugriff“ auf **+** klicken und die
@@ -230,7 +221,7 @@ Auf dem Mac lokal ausführbar:
 bash tools/zoomsoft-macos-assistant/Pruefen.command
 ```
 
-**Für Version 1.5 auf deinem Mac erforderlich:** Apple-Signierung und Notarisierung
+**Für Version 1.6 auf deinem Mac erforderlich:** Apple-Signierung und Notarisierung
 sowie der vollständige Funktionstest mit den echten macOS-Freigaben und dem realen
 Agenten. Automatische Tests mit simulierten Freigaben ersetzen diesen Test nicht.
 
@@ -239,10 +230,9 @@ Vor dem Kundeneinsatz auf einem Test-Mac prüfen:
 1. DMG öffnen: Logo, Anleitung und beide Symbole prüfen; App nach Programme ziehen.
 2. App öffnen: auf dem Server muss der temporäre Client erscheinen.
 3. App-Start und Reaktivierung dürfen die Systemeinstellungen nicht öffnen.
-   Schalter einschalten: neben dem macOS-Hinweis darf kein Einstellungsfenster
-   erscheinen. Dateiübertragung zunächst abbrechen, anschließend bestätigen;
-   nur die Bestätigung darf Einstellungen öffnen. Dasselbe für Hinweise zum
-   Ausschalten aktiver Freigaben prüfen.
+   Alle drei Schalter jeweils ein- und ausschalten: sofort muss die passende
+   Einstellungsseite erscheinen, ohne einen vorherigen Hinweisdialog. Die
+   Freigabe selbst dort ändern und die Statusanzeige nach der Rückkehr prüfen.
    Wenn die App beim Festplattenvollzugriff fehlt: mit + hinzufügen; der
    Finder-Hilfeknopf muss die laufende App markieren.
 4. Bildschirmaufnahme, Bedienung und Dateizugriff erlauben, gegebenenfalls App neu starten.
@@ -283,4 +273,5 @@ die anschließende Codesignatur.
 - [Apples Notarisierungsablauf](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
 - [Dateizugriff und Festplattenvollzugriff](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox)
 - [Automatische Startabfrage im Agenten](https://github.com/Ylianst/MeshAgent/blob/26846b1c7f0841d71938f6bebc96eef5a947d217/meshcore/KVM/MacOS/mac_kvm.c)
+- [Bildschirmfreigabe und manuelles Hinzufügen einer App](https://support.apple.com/guide/mac-help/mchld6aa7d23/mac)
 - [Apple DTS zur fehlenden allgemeinen FDA-Statusabfrage](https://developer.apple.com/forums/thread/835851)

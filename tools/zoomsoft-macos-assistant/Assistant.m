@@ -34,9 +34,6 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
 @property(nonatomic, assign) BOOL fileCheckRequested;
 @property(nonatomic, assign) BOOL checkingFiles;
 @property(nonatomic, assign) BOOL waitingForFileSettings;
-@property(nonatomic, assign) BOOL screenRequestIssued;
-@property(nonatomic, assign) BOOL inputRequestIssued;
-@property(nonatomic, assign) BOOL permissionDialogVisible;
 @property(nonatomic, copy) NSString *sessionError;
 - (void)start;
 - (void)permissions;
@@ -46,15 +43,10 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
 - (void)buildWindow;
 - (BOOL)screenPermission;
 - (BOOL)inputPermission;
-- (void)requestScreenPermission;
-- (void)requestInputPermission;
 - (void)checkFiles;
 - (void)showFileAccess;
 - (BOOL)openSettingsURL:(NSURL *)url;
 - (void)showAppInFinder:(NSURL *)url;
-- (NSAlert *)privacyAlertFor:(NSString *)anchor enabling:(BOOL)enable;
-- (void)presentPrivacyDialog:(NSString *)anchor enabling:(BOOL)enable completion:(void (^)(BOOL))completion;
-- (void)confirmPrivacySettings:(NSString *)anchor enabling:(BOOL)enable;
 @end
 
 @implementation Assistant
@@ -89,7 +81,7 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
     control.target = self;
     control.action = action;
     control.accessibilityLabel = title;
-    control.toolTip = @"Freigabe anfordern oder ändern. Die Systemeinstellungen öffnen Sie über die Schaltfläche im Hinweisdialog.";
+    control.toolTip = @"Ein- und Ausschalten öffnet direkt die zugehörigen macOS-Systemeinstellungen.";
     [self.window.contentView addSubview:control];
     return control;
 }
@@ -188,7 +180,7 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
     self.showAppButton = [self button:@"App im Finder zeigen" action:@selector(appZeigen:) x:220 y:120 width:152];
     self.fileStatus = [self permissionStatusAt:124];
     self.fileSwitch.toolTip = @"Öffnet „Festplattenvollzugriff“. Die Anzeige prüft den Zugriff auf Schreibtisch, Dokumente und Downloads; weitere Ordner können eigene Freigaben benötigen.";
-    self.permissionHint = [self label:@"Im Hinweisdialog „Systemeinstellungen öffnen“ wählen.\nNach einer Änderung kann ein Neustart der App nötig sein."
+    self.permissionHint = [self label:@"Freigabe direkt in den Systemeinstellungen ein- oder ausschalten.\nNach einer Änderung kann ein Neustart der App nötig sein."
         x:28 y:72 width:544 height:38];
     self.permissionHint.textColor = NSColor.secondaryLabelColor;
     self.retryButton = [self button:@"Erneut verbinden" action:@selector(erneut:) x:28 y:24 width:180];
@@ -243,16 +235,10 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
     });
 }
 
-- (void)requestScreenPermission { (void)CGRequestScreenCaptureAccess(); }
-
-- (void)requestInputPermission {
-    NSDictionary *options = @{ (__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES };
-    (void)AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
-}
-
 - (BOOL)openSettingsURL:(NSURL *)url { return [[NSWorkspace sharedWorkspace] openURL:url]; }
 
 - (void)openPrivacySettings:(NSString *)anchor {
+    if (self.quitting) { return; }
     NSString *modern = [@"x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?" stringByAppendingString:anchor];
     NSString *legacy = [@"x-apple.systempreferences:com.apple.preference.security?" stringByAppendingString:anchor];
     if (![self openSettingsURL:[NSURL URLWithString:modern]] &&
@@ -262,92 +248,28 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
     }
 }
 
-- (NSAlert *)privacyAlertFor:(NSString *)anchor enabling:(BOOL)enable {
-    NSDictionary *names = @{ @"Privacy_ScreenCapture": @"Bildschirmaufnahme",
-                             @"Privacy_Accessibility": @"Bedienung",
-                             @"Privacy_AllFiles": @"Dateiübertragung" };
-    NSString *name = names[anchor] ?: @"Freigabe";
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.alertStyle = NSAlertStyleInformational;
-    alert.messageText = [name stringByAppendingString:enable ? @" freigeben" : @" ausschalten"];
-    if (!enable) {
-        alert.informativeText = @"Diese macOS-Freigabe ist noch aktiv. Schalten Sie die App in den zugehörigen Systemeinstellungen aus. Die Anzeige wird anschließend aktualisiert; möglicherweise ist ein Neustart der App nötig.";
-    } else if ([anchor isEqualToString:@"Privacy_AllFiles"]) {
-        alert.informativeText = @"Erlauben Sie den Zugriff auf geschützte Dateien unter „Datenschutz & Sicherheit > Festplattenvollzugriff“. Fehlt die App in der Liste, fügen Sie „Fernwartung | ZOOMsoft GmbH“ mit „+“ hinzu. „App im Finder zeigen“ markiert die laufende App.";
-    } else {
-        alert.informativeText = @"Erlauben Sie die Freigabe für „Fernwartung | ZOOMsoft GmbH“ unter „Datenschutz & Sicherheit“. macOS zeigt seine erste Freigabenachfrage möglicherweise nicht erneut an; hier können Sie die passende Einstellungsseite öffnen.";
-    }
-    [alert addButtonWithTitle:@"Systemeinstellungen öffnen"];
-    [alert addButtonWithTitle:@"Abbrechen"];
-    return alert;
-}
-
-- (void)presentPrivacyDialog:(NSString *)anchor enabling:(BOOL)enable completion:(void (^)(BOOL))completion {
-    NSAlert *alert = [self privacyAlertFor:anchor enabling:enable];
-    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
-        completion(response == NSAlertFirstButtonReturn);
-    }];
-}
-
-- (void)confirmPrivacySettings:(NSString *)anchor enabling:(BOOL)enable {
-    if (self.permissionDialogVisible || self.quitting) { return; }
-    self.permissionDialogVisible = YES;
-    __weak Assistant *weakSelf = self;
-    [self presentPrivacyDialog:anchor enabling:enable completion:^(BOOL open) {
-        Assistant *strongSelf = weakSelf;
-        if (!strongSelf) { return; }
-        strongSelf.permissionDialogVisible = NO;
-        if (!open || strongSelf.quitting) { return; }
-        if ([anchor isEqualToString:@"Privacy_AllFiles"]) {
-            strongSelf.fileCheckRequested = YES;
-            strongSelf.waitingForFileSettings = YES;
-            strongSelf.permissionHint.stringValue = @"Fehlt die App bei „Festplattenvollzugriff“? Mit „+“ hinzufügen.\n„App im Finder zeigen“ markiert die richtige App.";
-        }
-        [strongSelf openPrivacySettings:anchor];
-        [strongSelf permissions];
-    }];
-}
-
-- (void)bildschirm:(NSSwitch *)sender {
-    BOOL enable = sender.state == NSControlStateValueOn;
-    [self permissions]; // The click does not grant or revoke a macOS permission.
-    if (!enable) {
-        if ([self screenPermission]) { [self confirmPrivacySettings:@"Privacy_ScreenCapture" enabling:NO]; }
-        return;
-    }
-    if (![self screenPermission] && !self.screenRequestIssued) {
-        self.screenRequestIssued = YES;
-        self.permissionHint.stringValue = @"Im macOS-Hinweis „Systemeinstellungen öffnen“ wählen.\nKein Hinweis? Den Schalter noch einmal einschalten.";
-        [self requestScreenPermission]; // macOS owns the dialog and its Settings button.
-    } else {
-        [self confirmPrivacySettings:@"Privacy_ScreenCapture" enabling:YES];
-    }
+- (void)bildschirm:(id)sender {
+    (void)sender;
+    if (self.quitting) { return; }
+    [self openPrivacySettings:@"Privacy_ScreenCapture"];
     [self permissions];
 }
 
-- (void)bedienung:(NSSwitch *)sender {
-    BOOL enable = sender.state == NSControlStateValueOn;
-    [self permissions];
-    if (!enable) {
-        if ([self inputPermission]) { [self confirmPrivacySettings:@"Privacy_Accessibility" enabling:NO]; }
-        return;
-    }
-    if (![self inputPermission] && !self.inputRequestIssued) {
-        self.inputRequestIssued = YES;
-        self.permissionHint.stringValue = @"Im macOS-Hinweis „Systemeinstellungen öffnen“ wählen.\nKein Hinweis? Den Schalter noch einmal einschalten.";
-        [self requestInputPermission];
-    } else {
-        [self confirmPrivacySettings:@"Privacy_Accessibility" enabling:YES];
-    }
+- (void)bedienung:(id)sender {
+    (void)sender;
+    if (self.quitting) { return; }
+    [self openPrivacySettings:@"Privacy_Accessibility"];
     [self permissions];
 }
 
-- (void)dateien:(NSSwitch *)sender {
-    BOOL enable = sender.state == NSControlStateValueOn;
+- (void)dateien:(id)sender {
+    (void)sender;
+    if (self.quitting) { return; }
+    self.fileCheckRequested = YES;
+    self.waitingForFileSettings = YES;
+    self.permissionHint.stringValue = @"Fehlt die App bei „Festplattenvollzugriff“? Mit „+“ hinzufügen.\n„App im Finder zeigen“ markiert die richtige App.";
+    [self openPrivacySettings:@"Privacy_AllFiles"];
     [self showFileAccess];
-    if (enable || self.fileAccess == ZS_DATEIEN_EIN) {
-        [self confirmPrivacySettings:@"Privacy_AllFiles" enabling:enable];
-    }
 }
 
 - (void)showAppInFinder:(NSURL *)url {
