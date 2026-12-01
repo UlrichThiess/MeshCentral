@@ -110,7 +110,8 @@ int main(int argc, const char *argv[]) {
         NSImage *preview = [NSImage imageWithSize:view.bounds.size flipped:NO drawingHandler:^BOOL(NSRect rect) {
             [[NSColor colorWithCalibratedWhite:0.95 alpha:1] setFill];
             NSRectFill(rect);
-            [bitmap drawInRect:rect];
+            [bitmap drawInRect:rect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+                fraction:1 respectFlipped:NO hints:nil];
             return YES;
         }];
         NSBitmapImageRep *opaque = [[NSBitmapImageRep alloc] initWithData:preview.TIFFRepresentation];
