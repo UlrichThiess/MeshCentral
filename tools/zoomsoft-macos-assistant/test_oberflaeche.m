@@ -13,6 +13,11 @@
 @property(nonatomic, strong) NSMutableArray<NSURL *> *openedURLs;
 @property(nonatomic, strong) NSURL *revealedApp;
 @property(nonatomic, assign) NSUInteger fileChecks;
+@property(nonatomic, copy) NSString *dialogAnchor;
+@property(nonatomic, assign) BOOL dialogEnabling;
+@property(nonatomic, assign) NSUInteger dialogs;
+@property(nonatomic, copy) void (^dialogCompletion)(BOOL);
+- (void)answerDialog:(BOOL)open;
 @end
 
 @implementation TestAssistant
@@ -22,6 +27,17 @@
 - (void)requestInputPermission { ++self.inputRequests; }
 - (void)checkFiles { ++self.fileChecks; }
 - (void)showAppInFinder:(NSURL *)url { self.revealedApp = url; }
+- (void)presentPrivacyDialog:(NSString *)anchor enabling:(BOOL)enable completion:(void (^)(BOOL))completion {
+    self.dialogAnchor = anchor;
+    self.dialogEnabling = enable;
+    self.dialogCompletion = completion;
+    ++self.dialogs;
+}
+- (void)answerDialog:(BOOL)open {
+    void (^completion)(BOOL) = self.dialogCompletion;
+    self.dialogCompletion = nil;
+    if (completion) { completion(open); }
+}
 - (BOOL)openSettingsURL:(NSURL *)url {
     [self.openedURLs addObject:url];
     return !self.settingsUnavailable;
@@ -63,8 +79,19 @@ int main(int argc, const char *argv[]) {
         app.screenSwitch.state = NSControlStateValueOn;
         [app.screenSwitch sendAction:app.screenSwitch.action to:app.screenSwitch.target];
         check(app.screenRequests == 1, @"Screen permission requested on enable");
-        check([app.openedURLs.lastObject.absoluteString hasSuffix:@"?Privacy_ScreenCapture"], @"Screen settings route");
+        check(app.openedURLs.count == 0 && app.dialogs == 0, @"Native screen dialog does not also open Settings or a second app dialog");
         check(app.screenSwitch.state == NSControlStateValueOff, @"Denied screen grant stays off after click");
+        app.screenSwitch.state = NSControlStateValueOn;
+        [app.screenSwitch sendAction:app.screenSwitch.action to:app.screenSwitch.target];
+        check([app.dialogAnchor isEqualToString:@"Privacy_ScreenCapture"] && app.dialogEnabling,
+              @"Repeated screen request offers a deliberate Settings fallback");
+        check(app.openedURLs.count == 0 && app.screenRequests == 1, @"Screen fallback waits for its button");
+        [app answerDialog:NO];
+        check(app.openedURLs.count == 0 && !app.permissionDialogVisible, @"Cancelling screen fallback leaves Settings closed");
+        app.screenSwitch.state = NSControlStateValueOn;
+        [app.screenSwitch sendAction:app.screenSwitch.action to:app.screenSwitch.target];
+        [app answerDialog:YES];
+        check([app.openedURLs.lastObject.absoluteString hasSuffix:@"?Privacy_ScreenCapture"], @"Confirmed screen fallback opens the correct page");
         app.screenAllowed = YES;
         [app permissions];
         check(app.screenSwitch.state == NSControlStateValueOn, @"Screen grant refresh");
@@ -73,18 +100,27 @@ int main(int argc, const char *argv[]) {
         [app.screenSwitch sendAction:app.screenSwitch.action to:app.screenSwitch.target];
         check(app.screenRequests == 1 && app.openedURLs.count == settingsBeforeOff, @"Screen off does not open Settings or request consent");
         check(app.screenSwitch.state == NSControlStateValueOn, @"Screen grant remains honest until revoked in macOS");
+        check(!app.dialogEnabling && [app.dialogAnchor isEqualToString:@"Privacy_ScreenCapture"], @"Screen off explains manual revocation");
+        [app answerDialog:NO];
 
         app.inputSwitch.state = NSControlStateValueOn;
         [app.inputSwitch sendAction:app.inputSwitch.action to:app.inputSwitch.target];
         check(app.inputRequests == 1, @"Input permission requested on enable");
-        check([app.openedURLs.lastObject.absoluteString hasSuffix:@"?Privacy_Accessibility"], @"Input settings route");
+        check(app.openedURLs.count == settingsBeforeOff, @"Native input dialog does not also open Settings");
         check(app.inputSwitch.state == NSControlStateValueOff, @"Denied input grant stays off after click");
+        app.inputSwitch.state = NSControlStateValueOn;
+        [app.inputSwitch sendAction:app.inputSwitch.action to:app.inputSwitch.target];
+        check([app.dialogAnchor isEqualToString:@"Privacy_Accessibility"] && app.dialogEnabling,
+              @"Repeated input request offers a deliberate Settings fallback");
+        [app answerDialog:YES];
+        check([app.openedURLs.lastObject.absoluteString hasSuffix:@"?Privacy_Accessibility"], @"Confirmed input fallback opens the correct page");
         app.inputAllowed = YES;
         [app permissions];
         app.inputSwitch.state = NSControlStateValueOff;
         settingsBeforeOff = app.openedURLs.count;
         [app.inputSwitch sendAction:app.inputSwitch.action to:app.inputSwitch.target];
         check(app.inputRequests == 1 && app.openedURLs.count == settingsBeforeOff, @"Input off does not open Settings or request consent");
+        [app answerDialog:NO];
 
         app.fileSwitch.state = NSControlStateValueOff;
         settingsBeforeOff = app.openedURLs.count;
@@ -93,6 +129,19 @@ int main(int argc, const char *argv[]) {
 
         app.fileSwitch.state = NSControlStateValueOn;
         [app.fileSwitch sendAction:app.fileSwitch.action to:app.fileSwitch.target];
+        check(!app.fileCheckRequested && app.openedURLs.count == settingsBeforeOff,
+              @"File consent dialog alone neither checks protected folders nor opens Settings");
+        check([app.dialogAnchor isEqualToString:@"Privacy_AllFiles"] && app.dialogEnabling,
+              @"File consent has its own Full Disk Access explanation");
+        [app answerDialog:NO];
+        check(!app.fileCheckRequested && app.openedURLs.count == settingsBeforeOff, @"Cancelling file consent has no permission side effects");
+        app.fileSwitch.state = NSControlStateValueOn;
+        [app.fileSwitch sendAction:app.fileSwitch.action to:app.fileSwitch.target];
+        NSUInteger pendingDialogs = app.dialogs;
+        app.fileSwitch.state = NSControlStateValueOn;
+        [app.fileSwitch sendAction:app.fileSwitch.action to:app.fileSwitch.target];
+        check(app.dialogs == pendingDialogs, @"A pending explanation cannot be duplicated");
+        [app answerDialog:YES];
         check(app.fileCheckRequested && app.waitingForFileSettings, @"File check follows deliberate user action");
         check([app.openedURLs.lastObject.absoluteString hasSuffix:@"?Privacy_AllFiles"], @"Full Disk Access settings route");
         check(app.fileSwitch.state == NSControlStateValueOff, @"Opening file settings alone is not a grant");
@@ -109,6 +158,8 @@ int main(int argc, const char *argv[]) {
         [app.fileSwitch sendAction:app.fileSwitch.action to:app.fileSwitch.target];
         check(app.openedURLs.count == settingsBeforeOff && app.fileSwitch.state == NSControlStateValueOn,
               @"File off does not open Settings or falsely revoke the grant");
+        check(!app.dialogEnabling, @"File off offers manual revocation");
+        [app answerDialog:NO];
         app.fileAccess = ZS_DATEIEN_AUS;
         [app permissions];
         check(app.fileSwitch.state == NSControlStateValueOff && [app.fileStatus.stringValue isEqualToString:@"Aus"], @"Denied standard-folder access");
@@ -117,9 +168,25 @@ int main(int argc, const char *argv[]) {
         NSUInteger before = app.openedURLs.count;
         app.fileSwitch.state = NSControlStateValueOn;
         [app dateien:app.fileSwitch];
+        check(app.openedURLs.count == before, @"Failed-launch fallback still requires dialog confirmation");
+        [app answerDialog:YES];
         check(app.openedURLs.count == before + 2, @"Legacy settings URL fallback");
         check([app.permissionHint.stringValue containsString:@"Datenschutz & Sicherheit"], @"Visible manual fallback if Settings cannot open");
         check(!app.waitingForFileSettings, @"Failed settings launch does not suspend file checks");
+
+        NSAlert *fileExplanation = [app privacyAlertFor:@"Privacy_AllFiles" enabling:YES];
+        check([fileExplanation.buttons.firstObject.title isEqualToString:@"Systemeinstellungen öffnen"], @"File explanation has an explicit Settings button");
+        check([fileExplanation.buttons.lastObject.title isEqualToString:@"Abbrechen"], @"File explanation has a cancel button");
+        check([fileExplanation.informativeText containsString:@"„+“"], @"File explanation includes the missing-app remedy");
+        NSAlert *revokeExplanation = [app privacyAlertFor:@"Privacy_ScreenCapture" enabling:NO];
+        check([revokeExplanation.informativeText containsString:@"noch aktiv"], @"Revocation explanation does not pretend the grant is already off");
+        before = app.openedURLs.count;
+        app.fileSwitch.state = NSControlStateValueOn;
+        [app dateien:app.fileSwitch];
+        app.quitting = YES;
+        [app answerDialog:YES];
+        check(app.openedURLs.count == before, @"A dialog completing during termination cannot open Settings");
+        app.quitting = NO;
 
         for (NSView *view in app.window.contentView.subviews) {
             check(NSContainsRect(app.window.contentView.bounds, view.frame), @"Control fits window");

@@ -19,11 +19,17 @@ Socket wird vor dem Start entfernt; fremde Dateien werden nicht überschrieben.
 Die Statusanzeige liest Agentenausgaben sofort und erkennt die bestätigte
 Verbindung auch ohne die optionale Debugmeldung „Authentication Complete…“.
 
-Version **1.4** öffnet die Freigabeeinstellungen ausschließlich nach dem bewussten
-Einschalten des jeweiligen Schalters. Weder App-Start, Statusaktualisierung noch
-Ausschalten öffnen die Systemeinstellungen. Der eingebettete Agent stellt beim
-Verbindungsstart keine eigenen Freigabeanfragen mehr. „App im Finder zeigen“
-hilft, die laufende App zum Festplattenvollzugriff hinzuzufügen.
+Version **1.5** überlässt die erste Nachfrage für Bildschirmaufnahme und Bedienung
+dem macOS-Dialog. Die App öffnet daneben kein Einstellungsfenster. Nur der Klick
+auf **Systemeinstellungen öffnen** im Hinweis führt zu den Einstellungen.
+Dateiübertragung erhält einen eigenen Hinweis mit derselben Schaltfläche und
+**Abbrechen**. Beim Wunsch, eine aktive Freigabe auszuschalten, erklärt ein
+Hinweis den erforderlichen manuellen Entzug in macOS.
+
+Weder App-Start noch Statusaktualisierung öffnen die Systemeinstellungen. Der
+eingebettete Agent stellt beim Verbindungsstart keine eigenen Freigabeanfragen
+mehr. „App im Finder zeigen“ hilft, die laufende App zum Festplattenvollzugriff
+hinzuzufügen.
 
 Der in Version 1.3 korrigierte Name **Fernwartung | ZOOMsoft GmbH** und die drei
 Schalter bleiben erhalten. Die Bundle-ID bleibt ebenfalls erhalten, damit
@@ -55,7 +61,7 @@ Aus dem Repository-Stamm auf dem Mac ausführen:
 
 ```bash
 bash tools/zoomsoft-macos-assistant/Erstellen.command \
-  --ausgabe "$HOME/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.4"
+  --ausgabe "$HOME/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.5"
 ```
 
 Bei einem weiteren Build einen neuen Ausgabeordner angeben. Standardvorlage ist
@@ -85,7 +91,7 @@ ein angeheftetes Notarisierungsticket für den Offline-Start.
 Ergebnis:
 
 ```text
-~/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.4/Fernwartung-ZOOMsoft-GmbH.dmg
+~/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.5/Fernwartung-ZOOMsoft-GmbH.dmg
 ```
 
 Zusätzlich entstehen eine SHA-256-Prüfsumme und ein Erstellungsbericht. Die
@@ -105,13 +111,27 @@ deinem MeshCentral-Server.
 | Bedienung | Bedienungshilfen | Öffentliche macOS-Statusabfrage |
 | Dateiübertragung | Festplattenvollzugriff | Geprüfter Lese-/Schreibzugriff auf vorhandene Standardordner: Schreibtisch, Dokumente, Downloads |
 
-Nur das Einschalten eines Schalters öffnet die zugehörigen Systemeinstellungen.
-Dort erteilt oder entzieht der Benutzer die Freigabe. Beim Ausschalten wird kein
-Einstellungsfenster geöffnet. Der Klick allein setzt die Anzeige nicht auf „Ein“
-und täuscht keinen Entzug vor: Solange eine Freigabe in macOS aktiv ist, zeigt
-der Schalter weiterhin „Ein“. Nach der Rückkehr zur App werden die Anzeigen
-aktualisiert. macOS kann einen Neustart der App verlangen, bevor eine Änderung
-für den laufenden Prozess gilt.
+Beim ersten Einschalten von Bildschirmaufnahme oder Bedienung wird ausschließlich
+die macOS-Freigabenachfrage angefordert. Die App öffnet keine Einstellungsseite
+zusätzlich zum Systemdialog. Dort entscheidet der Benutzer zwischen dem Öffnen
+der Systemeinstellungen und der Ablehnung. Falls macOS nach einer früheren
+Ablehnung keinen Hinweis mehr zeigt, öffnet ein erneutes Einschalten einen
+eigenen Hinweis mit einem ausdrücklich zu bestätigenden Einstellungszugang.
+
+Für Dateiübertragung wird sofort ein eigener Hinweis gezeigt. **Abbrechen**
+öffnet keine Einstellungen und beginnt keine neue Ordnerprüfung. Erst
+**Systemeinstellungen öffnen** führt zum Festplattenvollzugriff und erlaubt die
+anschließende Zugriffsprüfung in dieser App-Sitzung.
+
+Öffentliche App-APIs stellen kein direktes Ein-/Ausschalten dieser macOS-Freigaben
+bereit. `tccutil reset` könnte die gespeicherte Entscheidung entfernen, entspricht
+aber keinem normalen Ausschalten des Systemschalters und wird von dieser App
+nicht aufgerufen. Beim Ausschalten einer aktiven Freigabe erklärt ein eigener
+Hinweis den manuellen Entzug. **Abbrechen** lässt alles unverändert; erst
+**Systemeinstellungen öffnen** öffnet die betreffende Seite. Solange die Freigabe
+in macOS aktiv ist, zeigt der Schalter weiterhin „Ein“. Nach der Rückkehr zur App
+werden die Anzeigen aktualisiert. macOS kann einen Neustart der App verlangen,
+bevor eine Änderung für den laufenden Prozess gilt.
 
 **Die App fehlt beim Festplattenvollzugriff:** In den Systemeinstellungen unter
 „Datenschutz & Sicherheit > Festplattenvollzugriff“ auf **+** klicken und die
@@ -210,7 +230,7 @@ Auf dem Mac lokal ausführbar:
 bash tools/zoomsoft-macos-assistant/Pruefen.command
 ```
 
-**Für Version 1.4 auf deinem Mac erforderlich:** Apple-Signierung und Notarisierung
+**Für Version 1.5 auf deinem Mac erforderlich:** Apple-Signierung und Notarisierung
 sowie der vollständige Funktionstest mit den echten macOS-Freigaben und dem realen
 Agenten. Automatische Tests mit simulierten Freigaben ersetzen diesen Test nicht.
 
@@ -218,8 +238,11 @@ Vor dem Kundeneinsatz auf einem Test-Mac prüfen:
 
 1. DMG öffnen: Logo, Anleitung und beide Symbole prüfen; App nach Programme ziehen.
 2. App öffnen: auf dem Server muss der temporäre Client erscheinen.
-3. App-Start, Reaktivierung und Ausschalten dürfen die Systemeinstellungen nicht
-   öffnen. Jeden Schalter einschalten und die passende Einstellungsseite prüfen.
+3. App-Start und Reaktivierung dürfen die Systemeinstellungen nicht öffnen.
+   Schalter einschalten: neben dem macOS-Hinweis darf kein Einstellungsfenster
+   erscheinen. Dateiübertragung zunächst abbrechen, anschließend bestätigen;
+   nur die Bestätigung darf Einstellungen öffnen. Dasselbe für Hinweise zum
+   Ausschalten aktiver Freigaben prüfen.
    Wenn die App beim Festplattenvollzugriff fehlt: mit + hinzufügen; der
    Finder-Hilfeknopf muss die laufende App markieren.
 4. Bildschirmaufnahme, Bedienung und Dateizugriff erlauben, gegebenenfalls App neu starten.
