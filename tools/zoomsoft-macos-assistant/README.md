@@ -19,25 +19,28 @@ Socket wird vor dem Start entfernt; fremde Dateien werden nicht überschrieben.
 Die Statusanzeige liest Agentenausgaben sofort und erkennt die bestätigte
 Verbindung auch ohne die optionale Debugmeldung „Authentication Complete…“.
 
-Version **1.7** stellt beim Einschalten der Bildschirmaufnahme die notwendige
-macOS-Anfrage zur Aufnahme der App in die Freigabeliste wieder her. Eigene
-Hinweisfenster werden nicht angezeigt. Der Erklärungstext bei Dateiübertragung
-und der Button „App im Finder zeigen“ sind entfernt.
+Version **1.8** fragt den Status der Bildschirmaufnahme regelmäßig in einem
+jeweils frischen Prozess derselben signierten App ab. So wird die Anzeige nicht
+aus dem zwischengespeicherten Status des Hauptprozesses gespeist. Die Abfrage ist
+rein lesend und läuft auch, während die Systemeinstellungen im Vordergrund sind.
 
-Bedienung und Dateiübertragung öffnen die passenden Systemeinstellungen weiterhin
-bei Ein und Aus direkt. Beim ersten Einschalten der Bildschirmaufnahme ohne
-bestehende Freigabe wird zunächst macOS um die Freigabe gebeten. Dabei kann der
-Systemdialog erscheinen; die App öffnet daneben kein konkurrierendes
-Einstellungsfenster. Weitere Betätigungen in derselben App-Sitzung und das
-Ausschalten öffnen die Einstellungsseite direkt. Bei bereits erteilter
-Bildschirmfreigabe wird auch beim ersten Einschalten direkt dorthin gewechselt.
+Dateiübertragung hat einen **Systemeinstellungen …**-Button ohne Ein-/Aus-Status.
+Der bisherige Ordnerzugriff konnte den Schalter „Festplattenvollzugriff“ nicht
+verlässlich abbilden. Die missverständliche Anzeige und die hierfür verwendete
+Ordnerprüfung sind entfernt. Der Button öffnet die Freigabe direkt.
 
-Weder App-Start noch Statusaktualisierung öffnen die Systemeinstellungen. Der
-eingebettete Agent stellt beim Verbindungsstart keine eigenen Freigabeanfragen
-mehr.
+Bedienung öffnet die passende Seite weiterhin bei Ein und Aus direkt. Beim ersten
+Einschalten der Bildschirmaufnahme ohne bestätigte Freigabe wird zunächst macOS
+um die Freigabe gebeten. Dabei kann der Systemdialog erscheinen; die App öffnet
+daneben kein konkurrierendes Einstellungsfenster. Weitere Betätigungen und das
+Ausschalten öffnen die Einstellungsseite direkt.
 
-Der in Version 1.3 korrigierte Name **Fernwartung | ZOOMsoft GmbH** und die drei
-Schalter bleiben erhalten. Die Bundle-ID bleibt ebenfalls erhalten, damit
+Weder App-Start noch Statusaktualisierung fordern Freigaben an oder öffnen die
+Systemeinstellungen. Der eingebettete Agent stellt beim Verbindungsstart keine
+eigenen Freigabeanfragen mehr.
+
+Der in Version 1.3 korrigierte Name **Fernwartung | ZOOMsoft GmbH** bleibt erhalten.
+Die Oberfläche bietet zwei Schalter und den Dateiübertragungsbutton. Die Bundle-ID bleibt ebenfalls erhalten, damit
 Geräteidentität und Freigaben weiter zugeordnet werden können.
 
 Das Sitzungsprotokoll bleibt entfernt. Eine vorhandene `sitzung.log` aus Version
@@ -66,7 +69,7 @@ Aus dem Repository-Stamm auf dem Mac ausführen:
 
 ```bash
 bash tools/zoomsoft-macos-assistant/Erstellen.command \
-  --ausgabe "$HOME/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.7"
+  --ausgabe "$HOME/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.8"
 ```
 
 Bei einem weiteren Build einen neuen Ausgabeordner angeben. Standardvorlage ist
@@ -96,7 +99,7 @@ ein angeheftetes Notarisierungsticket für den Offline-Start.
 Ergebnis:
 
 ```text
-~/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.7/Fernwartung-ZOOMsoft-GmbH.dmg
+~/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.8/Fernwartung-ZOOMsoft-GmbH.dmg
 ```
 
 Zusätzlich entstehen eine SHA-256-Prüfsumme und ein Erstellungsbericht. Die
@@ -110,48 +113,48 @@ deinem MeshCentral-Server.
 
 ## Freigaben und Daten
 
-| Schalter | Geöffnete Seite unter Datenschutz & Sicherheit | Statusanzeige |
+| Funktion | Geöffnete Seite unter Datenschutz & Sicherheit | Anzeige |
 | --- | --- | --- |
-| Bildschirmaufnahme | Bildschirmaufnahme | Öffentliche macOS-Statusabfrage |
+| Bildschirmaufnahme | Bildschirmaufnahme | Frische öffentliche macOS-Statusabfrage, normalerweise alle zwei Sekunden |
 | Bedienung | Bedienungshilfen | Öffentliche macOS-Statusabfrage |
-| Dateiübertragung | Festplattenvollzugriff | Geprüfter Lese-/Schreibzugriff auf vorhandene Standardordner: Schreibtisch, Dokumente, Downloads |
+| Dateiübertragung | Festplattenvollzugriff | Einstellungsbutton ohne Ein-/Aus-Status |
 
-Bedienung und Dateiübertragung öffnen ihre Einstellungsseite bei jeder
-Betätigung sofort. Bildschirmaufnahme ruft beim ersten Einschalten ohne
-bestehende Freigabe `CGRequestScreenCaptureAccess()` auf, damit macOS die App in
-der Liste registriert. Die App fordert die Anfrage nur auf diesen bewussten
-Klick und einmal je App-Sitzung an; es gibt keine Anfrage beim Start oder im
-Status-Timer. Weitere Klicks und das Ausschalten öffnen die Bildschirmaufnahme-
-Einstellungen direkt. Ein zusätzlicher eigener Hinweisdialog erscheint nicht.
+Die Bildschirmaufnahme wird über einen internen Aufruf desselben ausführbaren
+Programms mit `--screen-permission-status` geprüft. Dieser Modus ruft nur
+`CGPreflightScreenCaptureAccess()` auf und beendet sich sofort wieder. Er startet
+keine Oberfläche oder Agentensitzung, nimmt keinen Bildschirm auf, liest keine
+Dateien und fordert keine Freigabe an. Das signierte Programm bleibt dasselbe;
+es gibt keine zweite Bundle-ID oder separat zu erlaubende Hilfs-App.
 
-Die Berechtigung selbst wird in den Systemeinstellungen ein- oder ausgeschaltet.
-Der App-Schalter zeigt den ermittelten Freigabestatus weiter an: Solange eine
-Freigabe in macOS aktiv ist, bleibt die Anzeige „Ein“. Nach der Rückkehr zur App
-werden die Anzeigen aktualisiert. macOS kann einen Neustart der App verlangen,
-bevor eine Änderung für den laufenden Prozess gilt. Die App setzt keine
-Berechtigungen mit `tccutil` zurück.
+Die Statusabfrage läuft außerhalb des UI-Threads. Jeweils nur eine Abfrage ist
+aktiv. Unvollständige, ungültige oder erfolglose Antworten werden als „Prüfen“
+angezeigt. Der Prozess begrenzt seine Laufzeit selbst; ein zusätzlicher
+Zeitwächter beendet hängende Abfragen. Beim Beenden der App wird eine laufende
+Statusabfrage gestoppt. Tests mit wechselnden Fixture-Ergebnissen prüfen den
+Wechsel Ein → Aus → Ein und die Behandlung von Fehlern und Zeitüberschreitungen.
+
+Beim ersten Einschalten einer noch nicht bestätigten Bildschirmfreigabe wird
+`CGRequestScreenCaptureAccess()` aufgerufen, damit macOS die App in seiner Liste
+registriert. Falls die erste Statusabfrage noch läuft oder fehlgeschlagen ist,
+öffnet der Klick nur die Einstellungen; ein unbekannter Status wird nicht als
+sicher verweigerte Freigabe behandelt. Weitere Klicks und das Ausschalten öffnen
+die passende Einstellungsseite direkt. Ein eigener Hinweisdialog erscheint nicht.
+
+Die eigentliche Berechtigung wird in den Systemeinstellungen geändert. Eine
+Änderung kann für bereits laufende Bildschirmprozesse einen App-Neustart erfordern,
+auch wenn die Statusanzeige schon den neu abgefragten Wert zeigt. Die App setzt
+keine Berechtigungen mit `tccutil` zurück und erteilt sich keine Rechte selbst.
+
+Für Festplattenvollzugriff gibt es keine zuverlässige allgemeine öffentliche
+Statusabfrage. Deshalb behauptet der Dateiübertragungsbutton weder „Ein“ noch
+„Aus“. Die frühere Prüfung von Schreibtisch, Dokumenten und Downloads ist
+vollständig entfernt. Der Button öffnet ausschließlich die Einstellungen;
+Dateien und geschützte Ordner werden erst bei einer tatsächlichen Übertragung
+vom Agenten verwendet. Die Dateiübertragung erfolgt weiterhin über den Dateien-Tab
+von MeshCentral. Der Client installiert keinen zusätzlichen Übertragungsdienst.
 
 Falls macOS ein manuelles Hinzufügen in einer Freigabeliste erfordert, kann die
-App dort über **+** aus „Programme“ gewählt werden. Die App erteilt sich keine
-Rechte selbst.
-
-Für Festplattenvollzugriff stellt Apple keine allgemeine, zuverlässige öffentliche
-Statusabfrage bereit. Deshalb prüft der Client die für normale Dateiübertragung
-relevanten Standardordner. Die Prüfung beginnt erst, nachdem der Benutzer den
-Dateiübertragungsschalter in der aktuellen App-Sitzung eingeschaltet hat; vorher
-steht dort „Prüfen“. Eine in Version 1.3 gespeicherte Anforderung löst bei einem
-neuen App-Start keine automatische Ordnerprüfung mehr aus. Die App öffnet die
-Ordner kurz, ohne Inhalte aufzulisten, Dateien zu lesen
-oder etwas zu verändern. Falls kein verlässliches Ergebnis möglich ist, bleibt
-„Prüfen“ sichtbar. macOS kann bei der ersten Prüfung einzelne Ordnerfreigaben
-abfragen, wenn kein Festplattenvollzugriff besteht.
-
-„Ein“ bei Dateiübertragung bestätigt den Zugriff auf diese Standardordner, nicht
-auf sämtliche Dateien des Macs. Netzwerkvolumes, Wechselmedien und weitere
-geschützte Daten können zusätzliche Freigaben oder Rechte erfordern. Ohne
-Festplattenvollzugriff bleiben Übertragungen in anderweitig zugänglichen Ordnern
-möglich. Die eigentliche Dateiübertragung erfolgt weiterhin über den Dateien-Tab
-von MeshCentral; die App installiert keinen zusätzlichen Übertragungsdienst.
+App dort über **+** aus „Programme“ gewählt werden.
 
 Die Freigaben müssen die jeweiligen Benutzer selbst bestätigen. Apple-eigene
 Dialoge folgen der Systemsprache; die eigene Oberfläche ist Deutsch.
@@ -177,14 +180,14 @@ Abschalttest muss dieser unabhängig beendet sein.
 | Datei | Aufgabe |
 | --- | --- |
 | `Assistant.m` | Native Oberfläche, Freigaben und App-Lebenszyklus |
-| `Dateizugriff.h` | Konservative Zugriffsprüfung für die Standardordner |
 | `agent_freigaben.py` | Abgrenzung der Agent-Startabfrage und Verlagerung der Freigabeanfragen in die UI |
 | `Verbindungsstatus.h` | Erkennung der Verbindungs- und Fehlermeldungen |
 | `Sitzungswaechter.c` | Bildschirmprozess, Agent, Elternüberwachung und Aufräumen der Sitzung |
 | `DMGHintergrund.m` | Deutscher DMG-Hintergrund mit Logo und Pfeil |
 | `erstellen.py` | Konfiguration, Universal-Build, Signatur, DMG-Ansicht und Notarisierung |
 | `test_assistant.py` | Prozess- und Konfigurationstests ohne Netzwerk oder Installation |
-| `test_oberflaeche.m` | Native Schalter-, Status- und Systemeinstellungsprüfungen mit Testdaten |
+| `test_oberflaeche.m` | Native Schalter-, Button- und Systemeinstellungsprüfungen mit Testdaten |
+| `test_statusprobe.m` | Frische Abfrageprozesse, Wechsel Ein/Aus, Fehler, Timeout und echter lesender Helper-Modus |
 | `test_agent_freigaben_macos.py` | Ausführbarer Test der Agent-Anpassung mit harmlosen Universal-Mach-O-Fixtures |
 | `Pruefen.command` | Universal-Kompilierung, Tests und Fenster-/DMG-Vorschau ohne Signatur |
 
@@ -225,7 +228,7 @@ Auf dem Mac lokal ausführbar:
 bash tools/zoomsoft-macos-assistant/Pruefen.command
 ```
 
-**Für Version 1.7 auf deinem Mac erforderlich:** Apple-Signierung und Notarisierung
+**Für Version 1.8 auf deinem Mac erforderlich:** Apple-Signierung und Notarisierung
 sowie der vollständige Funktionstest mit den echten macOS-Freigaben und dem realen
 Agenten. Automatische Tests mit simulierten Freigaben ersetzen diesen Test nicht.
 
@@ -234,13 +237,11 @@ Vor dem Kundeneinsatz auf einem Test-Mac prüfen:
 1. DMG öffnen: Logo, Anleitung und beide Symbole prüfen; App nach Programme ziehen.
 2. App öffnen: auf dem Server muss der temporäre Client erscheinen.
 3. App-Start und Reaktivierung dürfen keine Freigabe anfordern und keine
-   Systemeinstellungen öffnen. Bildschirmaufnahme zunächst ohne vorhandene
-   Freigabe einschalten: macOS muss die Anfrage erhalten und die App in der Liste
-   anbieten. Neben dem Systemdialog darf kein weiteres Einstellungsfenster
-   erscheinen. Danach Ein und Aus sowie eine schon erteilte Freigabe prüfen.
-   Bedienung und Dateiübertragung müssen in beiden Richtungen direkt die passende
-   Seite öffnen. Bei Dateiübertragung dürfen weder Finder-Button noch der alte
-   Erklärungstext erscheinen.
+   Systemeinstellungen öffnen. Bildschirmaufnahme ohne vorhandene Freigabe
+   einschalten und die Registrierung in macOS prüfen. Danach den macOS-Schalter
+   Ein → Aus → Ein ändern: Die Anzeige muss ohne App-Neustart nachziehen.
+   Bedienung in beiden Richtungen prüfen. Dateiübertragung muss ausschließlich
+   den Einstellungsbutton zeigen; ein Klick öffnet Festplattenvollzugriff.
 4. Bildschirmaufnahme, Bedienung und Dateizugriff erlauben, gegebenenfalls App neu starten.
    Bildschirm, Maus, Tastatur und Dateiübertragungen aus Schreibtisch, Dokumenten
    und Downloads sowie Wiederverbindung nach Netzunterbrechung testen. Freigaben

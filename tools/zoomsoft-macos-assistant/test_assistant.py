@@ -76,8 +76,8 @@ class SettingsTests(unittest.TestCase):
         info = build.app_info({"x86_64": "15.0", "arm64": "26.0"})
         for key in ("CFBundleName", "CFBundleDisplayName", "CFBundleSpokenName"):
             self.assertEqual(info[key], "Fernwartung | ZOOMsoft GmbH")
-        self.assertEqual(info["CFBundleVersion"], "1.7")
-        self.assertEqual(info["CFBundleShortVersionString"], "1.7")
+        self.assertEqual(info["CFBundleVersion"], "1.8")
+        self.assertEqual(info["CFBundleShortVersionString"], "1.8")
         self.assertEqual(info["CFBundleIdentifier"], "de.zoomsoft.fernwartung.assistant")
         self.assertIn("displayName=Fernwartung | ZOOMsoft GmbH\n", build.connection_settings(self.source))
 
@@ -139,66 +139,6 @@ class AgentPermissionTests(unittest.TestCase):
         for data in (b"Not an agent", self.fixture()[:0x1100]):
             with self.subTest(length=len(data)), self.assertRaises(ValueError):
                 agent_freigaben.architectures(data)
-
-
-class FileAccessTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory(prefix="zoomsoft-file-tests-")
-        cls.root = Path(cls.temporary.name)
-        source = cls.root / "files.c"
-        source.write_text(r'''
-#include <stdio.h>
-#include "Dateizugriff.h"
-int main(int argc, const char *argv[]) {
-    printf("%d\n", zs_dateizugriff(argv + 1, (size_t)(argc - 1)));
-    return 0;
-}
-''')
-        cls.probe = cls.root / "files"
-        compiler = shutil.which("cc")
-        if not compiler:
-            raise unittest.SkipTest("A C compiler is required")
-        subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT),
-                        str(source), "-o", str(cls.probe)], check=True, capture_output=True)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.temporary.cleanup()
-
-    def classify(self, *paths):
-        result = subprocess.run([str(self.probe), *map(str, paths)],
-                                text=True, capture_output=True, check=True)
-        return int(result.stdout)
-
-    def test_existing_readable_writable_directories_are_available_without_changes(self):
-        folder = self.root / "Dokumente | Test"
-        folder.mkdir(exist_ok=True)
-        content = folder / "unveraendert.txt"
-        content.write_text("Unchanged fixture content")
-        self.assertEqual(self.classify(folder, self.root / "absent"), 1)
-        self.assertEqual(list(folder.iterdir()), [content])
-        self.assertEqual(content.read_text(), "Unchanged fixture content")
-
-    def test_absent_or_invalid_targets_are_unknown_instead_of_granted(self):
-        self.assertEqual(self.classify(), -1)
-        self.assertEqual(self.classify(self.root / "absent"), -1)
-        regular_file = self.root / "not-a-folder"
-        regular_file.write_text("Fixture")
-        self.assertEqual(self.classify(self.root, regular_file), -1)
-
-    def test_denied_or_read_only_directory_is_not_available(self):
-        if os.geteuid() == 0:
-            self.skipTest("Root bypasses the fixture's directory permissions")
-        folder = self.root / "gesperrt"
-        folder.mkdir(exist_ok=True)
-        try:
-            for mode in (0o000, 0o500):
-                with self.subTest(mode=mode):
-                    folder.chmod(mode)
-                    self.assertEqual(self.classify(self.root, folder), 0)
-        finally:
-            folder.chmod(0o700)
 
 
 class StatusTests(unittest.TestCase):

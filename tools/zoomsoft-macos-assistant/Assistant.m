@@ -5,21 +5,25 @@
 #import <dispatch/dispatch.h>
 #include <signal.h>
 #include <unistd.h>
-#include "Dateizugriff.h"
+#include <stdio.h>
+#include <string.h>
 #include "Verbindungsstatus.h"
 
 static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
+typedef NS_ENUM(NSInteger, ZSScreenState) {
+    ZSScreenUnknown = -1, ZSScreenDenied = 0, ZSScreenAllowed = 1
+};
 
 @interface Assistant : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @property(nonatomic, strong) NSWindow *window;
 @property(nonatomic, strong) NSTextField *status;
 @property(nonatomic, strong) NSTextField *screenStatus;
 @property(nonatomic, strong) NSTextField *inputStatus;
-@property(nonatomic, strong) NSTextField *fileStatus;
 @property(nonatomic, strong) NSTextField *permissionHint;
 @property(nonatomic, strong) NSSwitch *screenSwitch;
 @property(nonatomic, strong) NSSwitch *inputSwitch;
-@property(nonatomic, strong) NSSwitch *fileSwitch;
+@property(nonatomic, strong) NSButton *fileSettingsButton;
+@property(nonatomic, strong) NSTask *screenProbe;
 @property(nonatomic, strong) NSButton *retryButton;
 @property(nonatomic, strong) NSTask *guardian;
 @property(nonatomic, strong) NSPipe *control;
@@ -29,10 +33,7 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
 @property(nonatomic, strong) NSMutableArray *signalSources;
 @property(nonatomic, assign) BOOL quitting;
 @property(nonatomic, assign) BOOL connected;
-@property(nonatomic, assign) ZSDateizugriff fileAccess;
-@property(nonatomic, assign) BOOL fileCheckRequested;
-@property(nonatomic, assign) BOOL checkingFiles;
-@property(nonatomic, assign) BOOL waitingForFileSettings;
+@property(nonatomic, assign) ZSScreenState screenState;
 @property(nonatomic, assign) BOOL screenRequestIssued;
 @property(nonatomic, copy) NSString *sessionError;
 - (void)start;
@@ -42,10 +43,14 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
 - (void)closeControl;
 - (void)buildWindow;
 - (BOOL)screenPermission;
+- (BOOL)screenPermissionKnown;
 - (BOOL)inputPermission;
 - (void)requestScreenPermission;
-- (void)checkFiles;
-- (void)showFileAccess;
+- (void)showScreenPermission;
+- (void)refreshScreenPermission;
+- (NSTask *)makeScreenProbeTask;
+- (void)acceptScreenProbeOutput:(NSData *)data status:(int)status reason:(NSTaskTerminationReason)reason;
+- (void)stopScreenProbe;
 - (BOOL)openSettingsURL:(NSURL *)url;
 @end
 
@@ -53,9 +58,7 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _fileAccess = ZS_DATEIEN_UNBEKANNT;
-        // Each launch requires a fresh deliberate file-switch action.
-        _fileCheckRequested = NO;
+        _screenState = ZSScreenUnknown;
     }
     return self;
 }
@@ -176,8 +179,8 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
     self.screenStatus = [self permissionStatusAt:212];
     self.inputSwitch = [self permissionSwitch:@"Bedienung" action:@selector(bedienung:) y:168 labelWidth:340];
     self.inputStatus = [self permissionStatusAt:168];
-    self.fileSwitch = [self permissionSwitch:@"Dateiübertragung" action:@selector(dateien:) y:124 labelWidth:340];
-    self.fileStatus = [self permissionStatusAt:124];
+    [self label:@"Dateiübertragung" x:28 y:124 width:340 height:25];
+    self.fileSettingsButton = [self button:@"Systemeinstellungen …" action:@selector(dateien:) x:376 y:120 width:196];
     self.permissionHint = [self label:@"Freigabe direkt in den Systemeinstellungen ein- oder ausschalten.\nNach einer Änderung kann ein Neustart der App nötig sein."
         x:28 y:72 width:544 height:38];
     self.permissionHint.textColor = NSColor.secondaryLabelColor;
@@ -186,7 +189,8 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
     [self button:@"Fernwartung beenden" action:@selector(beenden:) x:352 y:24 width:220];
 }
 
-- (BOOL)screenPermission { return CGPreflightScreenCaptureAccess(); }
+- (BOOL)screenPermission { return self.screenState == ZSScreenAllowed; }
+- (BOOL)screenPermissionKnown { return self.screenState != ZSScreenUnknown; }
 - (BOOL)inputPermission { return AXIsProcessTrusted(); }
 
 - (void)requestScreenPermission { (void)CGRequestScreenCaptureAccess(); }
@@ -199,39 +203,84 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
 
 - (void)permissions {
     if (!self.window || self.quitting) { return; }
-    [self showPermission:[self screenPermission] control:self.screenSwitch label:self.screenStatus];
+    [self showScreenPermission];
     [self showPermission:[self inputPermission] control:self.inputSwitch label:self.inputStatus];
-    [self showFileAccess];
-    if (NSApp.isActive && self.fileCheckRequested && !self.waitingForFileSettings) { [self checkFiles]; }
+    [self refreshScreenPermission];
 }
 
-- (void)showFileAccess {
-    [self showPermission:self.fileAccess == ZS_DATEIEN_EIN control:self.fileSwitch label:self.fileStatus];
-    if (self.fileAccess == ZS_DATEIEN_UNBEKANNT) {
-        self.fileStatus.stringValue = @"Prüfen";
-        self.fileStatus.toolTip = @"Der Dateizugriff wurde noch nicht bestätigt. Öffnen Sie die Freigabe über den Schalter.";
-    } else {
-        self.fileStatus.toolTip = @"Zugriff auf vorhandene Standardordner: Schreibtisch, Dokumente und Downloads. Dies ist keine Zusage für alle Dateien des Macs.";
+- (void)showScreenPermission {
+    [self showPermission:[self screenPermission] control:self.screenSwitch label:self.screenStatus];
+    if (![self screenPermissionKnown]) { self.screenStatus.stringValue = @"Prüfen"; }
+}
+
+- (NSTask *)makeScreenProbeTask {
+    NSTask *task = [[NSTask alloc] init];
+    task.executableURL = NSBundle.mainBundle.executableURL;
+    task.arguments = @[@"--screen-permission-status"];
+    return task;
+}
+
+- (void)acceptScreenProbeOutput:(NSData *)data status:(int)status reason:(NSTaskTerminationReason)reason {
+    if (self.quitting) { return; }
+    NSString *value = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    self.screenState = ZSScreenUnknown;
+    if (status == 0 && reason == NSTaskTerminationReasonExit) {
+        if ([value isEqualToString:@"ZOOMSOFT:SCREEN=1\n"]) { self.screenState = ZSScreenAllowed; }
+        else if ([value isEqualToString:@"ZOOMSOFT:SCREEN=0\n"]) { self.screenState = ZSScreenDenied; }
+    }
+    [self showScreenPermission];
+}
+
+- (void)stopScreenProbe {
+    NSTask *task = self.screenProbe;
+    self.screenProbe = nil;
+    if (task.running) {
+        @try { [task terminate]; }
+        @catch (NSException *exception) { (void)exception; }
     }
 }
 
-- (void)checkFiles {
-    if (self.checkingFiles || self.quitting) { return; }
-    self.checkingFiles = YES;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        @autoreleasepool {
-            NSFileManager *manager = [NSFileManager defaultManager];
-            NSURL *desktop = [manager URLsForDirectory:NSDesktopDirectory inDomains:NSUserDomainMask].firstObject;
-            NSURL *documents = [manager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
-            NSURL *downloads = [manager URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask].firstObject;
-            const char *paths[] = { desktop.fileSystemRepresentation, documents.fileSystemRepresentation,
-                                   downloads.fileSystemRepresentation };
-            ZSDateizugriff access = zs_dateizugriff(paths, sizeof(paths) / sizeof(paths[0]));
-            dispatch_async(dispatch_get_main_queue(), ^{
-                self.checkingFiles = NO;
-                if (!self.quitting) { self.fileAccess = access; [self showFileAccess]; }
-            });
-        }
+- (void)refreshScreenPermission {
+    if (self.screenProbe || self.quitting) { return; }
+    NSTask *task = [self makeScreenProbeTask];
+    NSPipe *output = [NSPipe pipe];
+    task.standardInput = NSFileHandle.fileHandleWithNullDevice;
+    task.standardOutput = output;
+    task.standardError = NSFileHandle.fileHandleWithNullDevice;
+    NSFileHandle *reader = output.fileHandleForReading;
+    __weak Assistant *weakSelf = self;
+    task.terminationHandler = ^(NSTask *finished) {
+        NSData *bytes = [NSData data];
+        @try { bytes = [reader readDataToEndOfFile] ?: [NSData data]; }
+        @catch (NSException *exception) { (void)exception; }
+        [reader closeAndReturnError:NULL];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            Assistant *strongSelf = weakSelf;
+            if (!strongSelf || strongSelf.screenProbe != finished) { return; }
+            strongSelf.screenProbe = nil;
+            [strongSelf acceptScreenProbeOutput:bytes status:finished.terminationStatus reason:finished.terminationReason];
+        });
+    };
+    self.screenProbe = task;
+    NSError *error = nil;
+    if (![task launchAndReturnError:&error]) {
+        self.screenProbe = nil;
+        [reader closeAndReturnError:NULL];
+        self.screenState = ZSScreenUnknown;
+        [self showScreenPermission];
+        return;
+    }
+    // The probe also has its own alarm. This watchdog covers failed startup and
+    // broken test helpers without blocking the GUI or retaining a stale result.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        Assistant *strongSelf = weakSelf;
+        if (!strongSelf || strongSelf.screenProbe != task) { return; }
+        [strongSelf stopScreenProbe];
+        strongSelf.screenState = ZSScreenUnknown;
+        if (!strongSelf.quitting) { [strongSelf showScreenPermission]; }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
+            if (task.running) { kill(task.processIdentifier, SIGKILL); }
+        });
     });
 }
 
@@ -243,7 +292,6 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
     NSString *legacy = [@"x-apple.systempreferences:com.apple.preference.security?" stringByAppendingString:anchor];
     if (![self openSettingsURL:[NSURL URLWithString:modern]] &&
         ![self openSettingsURL:[NSURL URLWithString:legacy]]) {
-        self.waitingForFileSettings = NO;
         self.permissionHint.stringValue = @"Öffnen Sie die Systemeinstellungen und dort „Datenschutz & Sicherheit“, um die Freigabe zu ändern.";
     }
 }
@@ -251,7 +299,7 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
 - (void)bildschirm:(id)sender {
     if (self.quitting) { return; }
     NSSwitch *control = sender;
-    if (control.state == NSControlStateValueOn && ![self screenPermission] && !self.screenRequestIssued) {
+    if (control.state == NSControlStateValueOn && [self screenPermissionKnown] && ![self screenPermission] && !self.screenRequestIssued) {
         // Opening Settings alone does not register this app with Screen Recording.
         // Let macOS own the first request and its Settings button; do not open a
         // competing Settings window while its consent dialog may be visible.
@@ -274,15 +322,11 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
 - (void)dateien:(id)sender {
     (void)sender;
     if (self.quitting) { return; }
-    self.fileCheckRequested = YES;
-    self.waitingForFileSettings = YES;
     [self openPrivacySettings:@"Privacy_AllFiles"];
-    [self showFileAccess];
 }
 
 - (void)applicationDidBecomeActive:(NSNotification *)notification {
     (void)notification;
-    self.waitingForFileSettings = NO;
     [self permissions];
 }
 
@@ -431,9 +475,10 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
     (void)sender;
-    if (!self.guardian) { return NSTerminateNow; }
+    if (!self.guardian) { self.quitting = YES; [self stopScreenProbe]; return NSTerminateNow; }
     if (!self.quitting) {
         self.quitting = YES;
+        [self stopScreenProbe];
         self.status.stringValue = @"Verbindung wird beendet …";
         self.retryButton.enabled = NO;
         [self.permissionsTimer invalidate];
@@ -444,13 +489,26 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
 
 - (void)applicationWillTerminate:(NSNotification *)notification {
     (void)notification;
+    self.quitting = YES;
+    [self stopScreenProbe];
     [self closeControl];
     [self.permissionsTimer invalidate];
 }
 @end
 
-int main(void) {
+int main(int argc, const char *argv[]) {
     @autoreleasepool {
+        if (argc == 2 && strcmp(argv[1], "--screen-permission-status") == 0) {
+            // Same signed executable and bundle identity, fresh Core Graphics
+            // cache. No NSApplication, agent, capture, prompt or file access.
+            // The GUI ignores these signals while it cleans up its agent.
+            signal(SIGTERM, SIG_DFL);
+            signal(SIGINT, SIG_DFL);
+            signal(SIGHUP, SIG_DFL);
+            alarm(3);
+            puts(CGPreflightScreenCaptureAccess() ? "ZOOMSOFT:SCREEN=1" : "ZOOMSOFT:SCREEN=0");
+            return 0;
+        }
         [[NSUserDefaults standardUserDefaults] setObject:@[@"de"] forKey:@"AppleLanguages"];
         [[NSUserDefaults standardUserDefaults] setObject:@"de_DE" forKey:@"AppleLocale"];
         [[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"NSQuitAlwaysKeepsWindows"];
