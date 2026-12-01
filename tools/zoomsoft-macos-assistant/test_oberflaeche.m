@@ -11,7 +11,6 @@
 @property(nonatomic, assign) NSUInteger inputRequests;
 @property(nonatomic, assign) BOOL settingsUnavailable;
 @property(nonatomic, strong) NSMutableArray<NSURL *> *openedURLs;
-@property(nonatomic, strong) NSURL *revealedApp;
 @property(nonatomic, assign) NSUInteger fileChecks;
 @property(nonatomic, assign) NSUInteger dialogs;
 @end
@@ -22,7 +21,6 @@
 - (void)requestScreenPermission { ++self.screenRequests; }
 - (void)requestInputPermission { ++self.inputRequests; }
 - (void)checkFiles { ++self.fileChecks; }
-- (void)showAppInFinder:(NSURL *)url { self.revealedApp = url; }
 - (void)presentPrivacyDialog:(NSString *)anchor enabling:(BOOL)enable completion:(void (^)(BOOL))completion {
     (void)anchor; (void)enable; (void)completion;
     ++self.dialogs;
@@ -68,7 +66,12 @@ int main(int argc, const char *argv[]) {
         NSUInteger before = app.openedURLs.count;
         app.screenSwitch.state = NSControlStateValueOn;
         [app.screenSwitch sendAction:app.screenSwitch.action to:app.screenSwitch.target];
-        check(app.openedURLs.count == before + 1, @"Screen on immediately opens Settings");
+        check(app.screenRequests == 1, @"First screen enable registers the missing app through macOS");
+        check(app.openedURLs.count == before && app.dialogs == 0, @"Native registration request has no competing Settings or app dialog");
+        check(app.screenSwitch.state == NSControlStateValueOff, @"Registration request does not claim authorization");
+        app.screenSwitch.state = NSControlStateValueOn;
+        [app.screenSwitch sendAction:app.screenSwitch.action to:app.screenSwitch.target];
+        check(app.openedURLs.count == before + 1 && app.screenRequests == 1, @"Repeated screen enable opens Settings without repeating registration");
         check([app.openedURLs.lastObject.absoluteString hasSuffix:@"?Privacy_ScreenCapture"], @"Screen settings route");
         check(app.screenSwitch.state == NSControlStateValueOff, @"Opening Settings does not claim a screen grant");
         app.screenAllowed = YES;
@@ -80,6 +83,7 @@ int main(int argc, const char *argv[]) {
         check(app.openedURLs.count == before + 1 && [app.openedURLs.lastObject.absoluteString hasSuffix:@"?Privacy_ScreenCapture"],
               @"Screen off immediately opens the same Settings page");
         check(app.screenSwitch.state == NSControlStateValueOn, @"Screen grant remains honest until revoked in macOS");
+        check(app.screenRequests == 1, @"Screen off does not request new authorization");
 
         before = app.openedURLs.count;
         app.inputSwitch.state = NSControlStateValueOn;
@@ -97,17 +101,14 @@ int main(int argc, const char *argv[]) {
         check(app.inputSwitch.state == NSControlStateValueOn, @"Input grant remains honest until revoked in macOS");
 
         before = app.openedURLs.count;
+        NSString *hintBeforeFiles = app.permissionHint.stringValue;
         app.fileSwitch.state = NSControlStateValueOn;
         [app.fileSwitch sendAction:app.fileSwitch.action to:app.fileSwitch.target];
         check(app.openedURLs.count == before + 1 && [app.openedURLs.lastObject.absoluteString hasSuffix:@"?Privacy_AllFiles"],
               @"File on immediately opens Full Disk Access settings");
         check(app.fileCheckRequested && app.waitingForFileSettings, @"File check follows deliberate user action");
         check(app.fileSwitch.state == NSControlStateValueOff, @"Opening file settings alone is not a grant");
-        check([app.permissionHint.stringValue containsString:@"„+“"], @"Missing Full Disk Access entry has an add-app instruction");
-        before = app.openedURLs.count;
-        [app.showAppButton sendAction:app.showAppButton.action to:app.showAppButton.target];
-        check([app.revealedApp isEqual:NSBundle.mainBundle.bundleURL], @"Finder reveals the actual running bundle");
-        check(app.openedURLs.count == before, @"Finder help does not open Settings");
+        check([app.permissionHint.stringValue isEqualToString:hintBeforeFiles], @"File toggle adds no obsolete explanation");
         app.fileAccess = ZS_DATEIEN_EIN;
         [app permissions];
         before = app.openedURLs.count;
@@ -116,8 +117,8 @@ int main(int argc, const char *argv[]) {
         check(app.openedURLs.count == before + 1 && [app.openedURLs.lastObject.absoluteString hasSuffix:@"?Privacy_AllFiles"],
               @"File off immediately opens the same Settings page");
         check(app.fileSwitch.state == NSControlStateValueOn, @"File off does not falsely revoke the grant");
-        check(app.screenRequests == 0 && app.inputRequests == 0 && app.dialogs == 0,
-              @"All toggle gestures avoid permission-request and app-dialog flows");
+        check(app.screenRequests == 1 && app.inputRequests == 0 && app.dialogs == 0,
+              @"Only the necessary screen registration request is used");
 
         app.fileAccess = ZS_DATEIEN_AUS;
         [app permissions];
@@ -129,7 +130,16 @@ int main(int argc, const char *argv[]) {
         check(app.openedURLs.count == before + 2, @"Legacy settings URL fallback requires no extra dialog");
         check([app.permissionHint.stringValue containsString:@"Datenschutz & Sicherheit"], @"Visible manual fallback if Settings cannot open");
         check(!app.waitingForFileSettings, @"Failed settings launch does not suspend file checks");
-        check(app.screenRequests == 0 && app.inputRequests == 0 && app.dialogs == 0, @"Failed launch also avoids permission dialogs");
+        check(app.screenRequests == 1 && app.inputRequests == 0 && app.dialogs == 0, @"Failed launch adds no permission dialogs");
+
+        TestAssistant *authorized = [[TestAssistant alloc] init];
+        authorized.screenAllowed = YES;
+        authorized.openedURLs = [NSMutableArray array];
+        [authorized buildWindow];
+        authorized.screenSwitch.state = NSControlStateValueOn;
+        [authorized.screenSwitch sendAction:authorized.screenSwitch.action to:authorized.screenSwitch.target];
+        check(authorized.screenRequests == 0 && authorized.openedURLs.count == 1,
+              @"An existing screen grant opens Settings directly after a fresh launch");
 
         before = app.openedURLs.count;
         app.quitting = YES;
@@ -141,11 +151,14 @@ int main(int argc, const char *argv[]) {
 
         for (NSView *view in app.window.contentView.subviews) {
             check(NSContainsRect(app.window.contentView.bounds, view.frame), @"Control fits window");
+            if ([view isKindOfClass:NSButton.class]) {
+                check(![((NSButton *)view).title containsString:@"Finder"], @"Obsolete Finder button is removed");
+            }
         }
         app.screenAllowed = YES;
         app.inputAllowed = NO;
         app.fileAccess = ZS_DATEIEN_UNBEKANNT;
-        app.permissionHint.stringValue = @"Fehlt die App bei „Festplattenvollzugriff“? Mit „+“ hinzufügen.\n„App im Finder zeigen“ markiert die richtige App.";
+        app.permissionHint.stringValue = @"Freigabe direkt in den Systemeinstellungen ein- oder ausschalten.\nNach einer Änderung kann ein Neustart der App nötig sein.";
         [app permissions];
         app.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
         [app.window displayIfNeeded];

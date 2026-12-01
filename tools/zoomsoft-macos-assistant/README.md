@@ -19,15 +19,22 @@ Socket wird vor dem Start entfernt; fremde Dateien werden nicht überschrieben.
 Die Statusanzeige liest Agentenausgaben sofort und erkennt die bestätigte
 Verbindung auch ohne die optionale Debugmeldung „Authentication Complete…“.
 
-Version **1.6** öffnet beim Ein- und Ausschalten jedes der drei Schalter direkt
-die passende Seite der macOS-Systemeinstellungen. Es gibt keine vorgeschalteten
-App-Hinweise und keine zusätzlich angeforderten macOS-Freigabedialoge. Die
-Freigabe wird direkt in den Systemeinstellungen geändert.
+Version **1.7** stellt beim Einschalten der Bildschirmaufnahme die notwendige
+macOS-Anfrage zur Aufnahme der App in die Freigabeliste wieder her. Eigene
+Hinweisfenster werden nicht angezeigt. Der Erklärungstext bei Dateiübertragung
+und der Button „App im Finder zeigen“ sind entfernt.
+
+Bedienung und Dateiübertragung öffnen die passenden Systemeinstellungen weiterhin
+bei Ein und Aus direkt. Beim ersten Einschalten der Bildschirmaufnahme ohne
+bestehende Freigabe wird zunächst macOS um die Freigabe gebeten. Dabei kann der
+Systemdialog erscheinen; die App öffnet daneben kein konkurrierendes
+Einstellungsfenster. Weitere Betätigungen in derselben App-Sitzung und das
+Ausschalten öffnen die Einstellungsseite direkt. Bei bereits erteilter
+Bildschirmfreigabe wird auch beim ersten Einschalten direkt dorthin gewechselt.
 
 Weder App-Start noch Statusaktualisierung öffnen die Systemeinstellungen. Der
 eingebettete Agent stellt beim Verbindungsstart keine eigenen Freigabeanfragen
-mehr. „App im Finder zeigen“ hilft, die laufende App zum Festplattenvollzugriff
-hinzuzufügen.
+mehr.
 
 Der in Version 1.3 korrigierte Name **Fernwartung | ZOOMsoft GmbH** und die drei
 Schalter bleiben erhalten. Die Bundle-ID bleibt ebenfalls erhalten, damit
@@ -59,7 +66,7 @@ Aus dem Repository-Stamm auf dem Mac ausführen:
 
 ```bash
 bash tools/zoomsoft-macos-assistant/Erstellen.command \
-  --ausgabe "$HOME/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.6"
+  --ausgabe "$HOME/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.7"
 ```
 
 Bei einem weiteren Build einen neuen Ausgabeordner angeben. Standardvorlage ist
@@ -89,7 +96,7 @@ ein angeheftetes Notarisierungsticket für den Offline-Start.
 Ergebnis:
 
 ```text
-~/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.6/Fernwartung-ZOOMsoft-GmbH.dmg
+~/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.7/Fernwartung-ZOOMsoft-GmbH.dmg
 ```
 
 Zusätzlich entstehen eine SHA-256-Prüfsumme und ein Erstellungsbericht. Die
@@ -109,9 +116,13 @@ deinem MeshCentral-Server.
 | Bedienung | Bedienungshilfen | Öffentliche macOS-Statusabfrage |
 | Dateiübertragung | Festplattenvollzugriff | Geprüfter Lese-/Schreibzugriff auf vorhandene Standardordner: Schreibtisch, Dokumente, Downloads |
 
-Jede Betätigung eines Schalters öffnet sofort seine zugehörige Einstellungsseite,
-unabhängig von der Richtung. Die App fordert dabei keine zusätzliche
-Freigabenachfrage an und zeigt keinen Bestätigungsdialog.
+Bedienung und Dateiübertragung öffnen ihre Einstellungsseite bei jeder
+Betätigung sofort. Bildschirmaufnahme ruft beim ersten Einschalten ohne
+bestehende Freigabe `CGRequestScreenCaptureAccess()` auf, damit macOS die App in
+der Liste registriert. Die App fordert die Anfrage nur auf diesen bewussten
+Klick und einmal je App-Sitzung an; es gibt keine Anfrage beim Start oder im
+Status-Timer. Weitere Klicks und das Ausschalten öffnen die Bildschirmaufnahme-
+Einstellungen direkt. Ein zusätzlicher eigener Hinweisdialog erscheint nicht.
 
 Die Berechtigung selbst wird in den Systemeinstellungen ein- oder ausgeschaltet.
 Der App-Schalter zeigt den ermittelten Freigabestatus weiter an: Solange eine
@@ -120,16 +131,9 @@ werden die Anzeigen aktualisiert. macOS kann einen Neustart der App verlangen,
 bevor eine Änderung für den laufenden Prozess gilt. Die App setzt keine
 Berechtigungen mit `tccutil` zurück.
 
-Fehlt die App in einer Freigabeliste, kann sie dort über **+** hinzugefügt werden.
-**App im Finder zeigen** markiert die laufende App für die Auswahl. Die App trägt
-sich nicht automatisch ein und erteilt sich keine Rechte.
-
-**Die App fehlt beim Festplattenvollzugriff:** In den Systemeinstellungen unter
-„Datenschutz & Sicherheit > Festplattenvollzugriff“ auf **+** klicken und die
-App **Fernwartung | ZOOMsoft GmbH.app** aus „Programme“ hinzufügen. Alternativ die
-App aus Finder in die Liste ziehen. **App im Finder zeigen** markiert genau die
-laufende App; es öffnet keine Systemeinstellungen. Die App fügt sich nicht selbst
-zur Freigabeliste hinzu und erteilt sich keine Rechte.
+Falls macOS ein manuelles Hinzufügen in einer Freigabeliste erfordert, kann die
+App dort über **+** aus „Programme“ gewählt werden. Die App erteilt sich keine
+Rechte selbst.
 
 Für Festplattenvollzugriff stellt Apple keine allgemeine, zuverlässige öffentliche
 Statusabfrage bereit. Deshalb prüft der Client die für normale Dateiübertragung
@@ -221,7 +225,7 @@ Auf dem Mac lokal ausführbar:
 bash tools/zoomsoft-macos-assistant/Pruefen.command
 ```
 
-**Für Version 1.6 auf deinem Mac erforderlich:** Apple-Signierung und Notarisierung
+**Für Version 1.7 auf deinem Mac erforderlich:** Apple-Signierung und Notarisierung
 sowie der vollständige Funktionstest mit den echten macOS-Freigaben und dem realen
 Agenten. Automatische Tests mit simulierten Freigaben ersetzen diesen Test nicht.
 
@@ -229,12 +233,14 @@ Vor dem Kundeneinsatz auf einem Test-Mac prüfen:
 
 1. DMG öffnen: Logo, Anleitung und beide Symbole prüfen; App nach Programme ziehen.
 2. App öffnen: auf dem Server muss der temporäre Client erscheinen.
-3. App-Start und Reaktivierung dürfen die Systemeinstellungen nicht öffnen.
-   Alle drei Schalter jeweils ein- und ausschalten: sofort muss die passende
-   Einstellungsseite erscheinen, ohne einen vorherigen Hinweisdialog. Die
-   Freigabe selbst dort ändern und die Statusanzeige nach der Rückkehr prüfen.
-   Wenn die App beim Festplattenvollzugriff fehlt: mit + hinzufügen; der
-   Finder-Hilfeknopf muss die laufende App markieren.
+3. App-Start und Reaktivierung dürfen keine Freigabe anfordern und keine
+   Systemeinstellungen öffnen. Bildschirmaufnahme zunächst ohne vorhandene
+   Freigabe einschalten: macOS muss die Anfrage erhalten und die App in der Liste
+   anbieten. Neben dem Systemdialog darf kein weiteres Einstellungsfenster
+   erscheinen. Danach Ein und Aus sowie eine schon erteilte Freigabe prüfen.
+   Bedienung und Dateiübertragung müssen in beiden Richtungen direkt die passende
+   Seite öffnen. Bei Dateiübertragung dürfen weder Finder-Button noch der alte
+   Erklärungstext erscheinen.
 4. Bildschirmaufnahme, Bedienung und Dateizugriff erlauben, gegebenenfalls App neu starten.
    Bildschirm, Maus, Tastatur und Dateiübertragungen aus Schreibtisch, Dokumenten
    und Downloads sowie Wiederverbindung nach Netzunterbrechung testen. Freigaben

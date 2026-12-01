@@ -20,7 +20,6 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
 @property(nonatomic, strong) NSSwitch *screenSwitch;
 @property(nonatomic, strong) NSSwitch *inputSwitch;
 @property(nonatomic, strong) NSSwitch *fileSwitch;
-@property(nonatomic, strong) NSButton *showAppButton;
 @property(nonatomic, strong) NSButton *retryButton;
 @property(nonatomic, strong) NSTask *guardian;
 @property(nonatomic, strong) NSPipe *control;
@@ -34,6 +33,7 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
 @property(nonatomic, assign) BOOL fileCheckRequested;
 @property(nonatomic, assign) BOOL checkingFiles;
 @property(nonatomic, assign) BOOL waitingForFileSettings;
+@property(nonatomic, assign) BOOL screenRequestIssued;
 @property(nonatomic, copy) NSString *sessionError;
 - (void)start;
 - (void)permissions;
@@ -43,10 +43,10 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
 - (void)buildWindow;
 - (BOOL)screenPermission;
 - (BOOL)inputPermission;
+- (void)requestScreenPermission;
 - (void)checkFiles;
 - (void)showFileAccess;
 - (BOOL)openSettingsURL:(NSURL *)url;
-- (void)showAppInFinder:(NSURL *)url;
 @end
 
 @implementation Assistant
@@ -176,10 +176,8 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
     self.screenStatus = [self permissionStatusAt:212];
     self.inputSwitch = [self permissionSwitch:@"Bedienung" action:@selector(bedienung:) y:168 labelWidth:340];
     self.inputStatus = [self permissionStatusAt:168];
-    self.fileSwitch = [self permissionSwitch:@"Dateiübertragung" action:@selector(dateien:) y:124 labelWidth:180];
-    self.showAppButton = [self button:@"App im Finder zeigen" action:@selector(appZeigen:) x:220 y:120 width:152];
+    self.fileSwitch = [self permissionSwitch:@"Dateiübertragung" action:@selector(dateien:) y:124 labelWidth:340];
     self.fileStatus = [self permissionStatusAt:124];
-    self.fileSwitch.toolTip = @"Öffnet „Festplattenvollzugriff“. Die Anzeige prüft den Zugriff auf Schreibtisch, Dokumente und Downloads; weitere Ordner können eigene Freigaben benötigen.";
     self.permissionHint = [self label:@"Freigabe direkt in den Systemeinstellungen ein- oder ausschalten.\nNach einer Änderung kann ein Neustart der App nötig sein."
         x:28 y:72 width:544 height:38];
     self.permissionHint.textColor = NSColor.secondaryLabelColor;
@@ -190,6 +188,8 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
 
 - (BOOL)screenPermission { return CGPreflightScreenCaptureAccess(); }
 - (BOOL)inputPermission { return AXIsProcessTrusted(); }
+
+- (void)requestScreenPermission { (void)CGRequestScreenCaptureAccess(); }
 
 - (void)showPermission:(BOOL)allowed control:(NSSwitch *)control label:(NSTextField *)label {
     control.state = allowed ? NSControlStateValueOn : NSControlStateValueOff;
@@ -249,8 +249,17 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
 }
 
 - (void)bildschirm:(id)sender {
-    (void)sender;
     if (self.quitting) { return; }
+    NSSwitch *control = sender;
+    if (control.state == NSControlStateValueOn && ![self screenPermission] && !self.screenRequestIssued) {
+        // Opening Settings alone does not register this app with Screen Recording.
+        // Let macOS own the first request and its Settings button; do not open a
+        // competing Settings window while its consent dialog may be visible.
+        self.screenRequestIssued = YES;
+        [self requestScreenPermission];
+        [self permissions];
+        return;
+    }
     [self openPrivacySettings:@"Privacy_ScreenCapture"];
     [self permissions];
 }
@@ -267,18 +276,8 @@ static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
     if (self.quitting) { return; }
     self.fileCheckRequested = YES;
     self.waitingForFileSettings = YES;
-    self.permissionHint.stringValue = @"Fehlt die App bei „Festplattenvollzugriff“? Mit „+“ hinzufügen.\n„App im Finder zeigen“ markiert die richtige App.";
     [self openPrivacySettings:@"Privacy_AllFiles"];
     [self showFileAccess];
-}
-
-- (void)showAppInFinder:(NSURL *)url {
-    [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[url]];
-}
-
-- (void)appZeigen:(id)sender {
-    (void)sender;
-    [self showAppInFinder:NSBundle.mainBundle.bundleURL];
 }
 
 - (void)applicationDidBecomeActive:(NSNotification *)notification {

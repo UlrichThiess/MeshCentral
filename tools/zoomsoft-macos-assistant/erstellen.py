@@ -20,7 +20,7 @@ PRODUCT = "Fernwartung | ZOOMsoft GmbH"
 APP_NAME = PRODUCT + ".app"
 BUNDLE_ID = "de.zoomsoft.fernwartung.assistant"
 VOLUME = PRODUCT
-VERSION = "1.6"
+VERSION = "1.7"
 NETWORK_KEYS = {
     "MeshName", "MeshType", "MeshID", "ServerID", "MeshServer",
     "WebProxy", "autoproxy", "ignoreProxyFile",
@@ -190,7 +190,7 @@ def main():
     parser.add_argument("--vorlage", type=Path, default=Path.home() / "Downloads/MeshAgent-Fernwartung-signed.pkg")
     parser.add_argument("--agent", type=Path, help="Alternativ: vorhandener Universal-Agent")
     parser.add_argument("--konfiguration", type=Path, help="Zugehörige meshagent.msh bei --agent")
-    parser.add_argument("--ausgabe", type=Path, default=Path.home() / "Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.6")
+    parser.add_argument("--ausgabe", type=Path, default=Path.home() / "Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.7")
     parser.add_argument("--app-zertifikat", default=shared.APP_IDENTITY)
     parser.add_argument("--notarprofil", default="meshcentral-notary")
     args = parser.parse_args()
