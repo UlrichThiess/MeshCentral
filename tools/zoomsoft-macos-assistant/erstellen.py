@@ -15,11 +15,11 @@ import tempfile
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
-PRODUCT = "Ferwartung | ZOOMsoft GmbH"
+PRODUCT = "Fernwartung | ZOOMsoft GmbH"
 APP_NAME = PRODUCT + ".app"
 BUNDLE_ID = "de.zoomsoft.fernwartung.assistant"
 VOLUME = PRODUCT
-VERSION = "1.2"
+VERSION = "1.3"
 NETWORK_KEYS = {
     "MeshName", "MeshType", "MeshID", "ServerID", "MeshServer",
     "WebProxy", "autoproxy", "ignoreProxyFile",
@@ -94,9 +94,11 @@ def app_info(minimums):
         "NSSupportsAutomaticTermination": False,
         "NSSupportsSuddenTermination": False,
         "NSHumanReadableCopyright": "Copyright © 2026 ZOOMsoft GmbH. Apache-2.0.",
-        "NSDesktopFolderUsageDescription": PRODUCT + " benötigt Zugriff auf Dateien für die angeforderte Fernwartung.",
-        "NSDocumentsFolderUsageDescription": PRODUCT + " benötigt Zugriff auf Dateien für die angeforderte Fernwartung.",
-        "NSDownloadsFolderUsageDescription": PRODUCT + " benötigt Zugriff auf Dateien für die angeforderte Fernwartung.",
+        "NSDesktopFolderUsageDescription": PRODUCT + " benötigt Zugriff auf den Schreibtisch für die angeforderte Dateiübertragung.",
+        "NSDocumentsFolderUsageDescription": PRODUCT + " benötigt Zugriff auf Dokumente für die angeforderte Dateiübertragung.",
+        "NSDownloadsFolderUsageDescription": PRODUCT + " benötigt Zugriff auf Downloads für die angeforderte Dateiübertragung.",
+        "NSNetworkVolumesUsageDescription": PRODUCT + " benötigt Zugriff auf Netzwerkvolumes für die angeforderte Dateiübertragung.",
+        "NSRemovableVolumesUsageDescription": PRODUCT + " benötigt Zugriff auf Wechselmedien für die angeforderte Dateiübertragung.",
     })
     return info
 
@@ -187,7 +189,7 @@ def main():
     parser.add_argument("--vorlage", type=Path, default=Path.home() / "Downloads/MeshAgent-Fernwartung-signed.pkg")
     parser.add_argument("--agent", type=Path, help="Alternativ: vorhandener Universal-Agent")
     parser.add_argument("--konfiguration", type=Path, help="Zugehörige meshagent.msh bei --agent")
-    parser.add_argument("--ausgabe", type=Path, default=Path.home() / "Downloads/ZOOMsoft-Ferwartung-Ergebnis")
+    parser.add_argument("--ausgabe", type=Path, default=Path.home() / "Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.3")
     parser.add_argument("--app-zertifikat", default=shared.APP_IDENTITY)
     parser.add_argument("--notarprofil", default="meshcentral-notary")
     args = parser.parse_args()
@@ -232,7 +234,7 @@ def main():
     shared.sign_app(app, args.app_zertifikat)
     # Staple the copied app itself for offline launches after dragging out of the DMG.
     shared.notarize([app], working, args.notarprofil, "Fernwartungsapp")
-    image = working / "Ferwartung-ZOOMsoft-GmbH.dmg"
+    image = working / "Fernwartung-ZOOMsoft-GmbH.dmg"
     make_dmg(app, working, image, args.app_zertifikat)
     notarize_dmg(image, working, args.notarprofil)
     args.ausgabe.mkdir(parents=True)

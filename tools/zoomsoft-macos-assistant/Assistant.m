@@ -5,15 +5,22 @@
 #import <dispatch/dispatch.h>
 #include <signal.h>
 #include <unistd.h>
+#include "Dateizugriff.h"
 #include "Verbindungsstatus.h"
 
-static NSString *const Produkt = @"Ferwartung | ZOOMsoft GmbH";
+static NSString *const Produkt = @"Fernwartung | ZOOMsoft GmbH";
+static NSString *const DateipruefungAngefordert = @"ZOOMsoftStandardordnerPruefen";
 
 @interface Assistant : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @property(nonatomic, strong) NSWindow *window;
 @property(nonatomic, strong) NSTextField *status;
 @property(nonatomic, strong) NSTextField *screenStatus;
 @property(nonatomic, strong) NSTextField *inputStatus;
+@property(nonatomic, strong) NSTextField *fileStatus;
+@property(nonatomic, strong) NSTextField *permissionHint;
+@property(nonatomic, strong) NSSwitch *screenSwitch;
+@property(nonatomic, strong) NSSwitch *inputSwitch;
+@property(nonatomic, strong) NSSwitch *fileSwitch;
 @property(nonatomic, strong) NSButton *retryButton;
 @property(nonatomic, strong) NSTask *guardian;
 @property(nonatomic, strong) NSPipe *control;
@@ -23,15 +30,37 @@ static NSString *const Produkt = @"Ferwartung | ZOOMsoft GmbH";
 @property(nonatomic, strong) NSMutableArray *signalSources;
 @property(nonatomic, assign) BOOL quitting;
 @property(nonatomic, assign) BOOL connected;
+@property(nonatomic, assign) ZSDateizugriff fileAccess;
+@property(nonatomic, assign) BOOL fileCheckRequested;
+@property(nonatomic, assign) BOOL checkingFiles;
+@property(nonatomic, assign) BOOL waitingForFileSettings;
 @property(nonatomic, copy) NSString *sessionError;
 - (void)start;
 - (void)permissions;
 - (void)consume:(NSData *)bytes;
 - (void)failure:(NSString *)text;
 - (void)closeControl;
+- (void)buildWindow;
+- (BOOL)screenPermission;
+- (BOOL)inputPermission;
+- (void)requestScreenPermission;
+- (void)requestInputPermission;
+- (void)rememberFileCheck;
+- (void)checkFiles;
+- (void)showFileAccess;
+- (BOOL)openSettingsURL:(NSURL *)url;
 @end
 
 @implementation Assistant
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _fileAccess = ZS_DATEIEN_UNBEKANNT;
+        _fileCheckRequested = [[NSUserDefaults standardUserDefaults] boolForKey:DateipruefungAngefordert];
+    }
+    return self;
+}
+
 - (NSTextField *)label:(NSString *)text x:(CGFloat)x y:(CGFloat)y width:(CGFloat)width height:(CGFloat)height {
     NSTextField *label = [NSTextField wrappingLabelWithString:text];
     label.frame = NSMakeRect(x, y, width, height);
@@ -45,6 +74,23 @@ static NSString *const Produkt = @"Ferwartung | ZOOMsoft GmbH";
     button.frame = NSMakeRect(x, y, width, 32);
     [self.window.contentView addSubview:button];
     return button;
+}
+
+- (NSSwitch *)permissionSwitch:(NSString *)title action:(SEL)action y:(CGFloat)y {
+    [self label:title x:28 y:y width:340 height:25];
+    NSSwitch *control = [[NSSwitch alloc] initWithFrame:NSMakeRect(520, y - 2, 52, 28)];
+    control.target = self;
+    control.action = action;
+    control.accessibilityLabel = title;
+    control.toolTip = @"Freigabe in den macOS-Systemeinstellungen ein- oder ausschalten.";
+    [self.window.contentView addSubview:control];
+    return control;
+}
+
+- (NSTextField *)permissionStatusAt:(CGFloat)y {
+    NSTextField *label = [self label:@"Prüfen" x:376 y:y width:124 height:25];
+    label.alignment = NSTextAlignmentRight;
+    return label;
 }
 
 - (void)menu {
@@ -86,36 +132,7 @@ static NSString *const Produkt = @"Ferwartung | ZOOMsoft GmbH";
         return;
     }
 
-    self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 600, 420)
-        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
-        backing:NSBackingStoreBuffered defer:NO];
-    self.window.title = Produkt;
-    self.window.delegate = self;
-    self.window.releasedWhenClosed = NO;
-    self.window.restorable = NO;
-    [self.window center];
-    NSImageView *logo = [[NSImageView alloc] initWithFrame:NSMakeRect(28, 298, 90, 90)];
-    logo.image = [NSImage imageNamed:NSImageNameApplicationIcon];
-    logo.imageScaling = NSImageScaleProportionallyUpOrDown;
-    [self.window.contentView addSubview:logo];
-    NSTextField *title = [self label:Produkt x:140 y:346 width:438 height:35];
-    title.font = [NSFont boldSystemFontOfSize:21];
-    [self label:@"Die Fernwartung ist aktiv, solange dieses Fenster geöffnet ist.\nSchließen beendet die Verbindung."
-        x:140 y:299 width:430 height:44];
-    self.status = [self label:@"Verbindung wird aufgebaut …" x:28 y:250 width:540 height:30];
-    self.status.font = [NSFont boldSystemFontOfSize:17];
-    NSString *computer = [NSHost currentHost].localizedName ?: [NSProcessInfo processInfo].hostName;
-    [self label:[@"Rechner: " stringByAppendingString:computer] x:28 y:222 width:540 height:22];
-    self.screenStatus = [self label:@"Bildschirmaufnahme: Freigabe prüfen …" x:28 y:168 width:340 height:25];
-    [self button:@"Bildschirm freigeben" action:@selector(bildschirm:) x:376 y:164 width:196];
-    self.inputStatus = [self label:@"Bedienung: Freigabe prüfen …" x:28 y:124 width:340 height:25];
-    [self button:@"Bedienung freigeben" action:@selector(bedienung:) x:376 y:120 width:196];
-    NSTextField *hint = [self label:@"Beim ersten Start sind die macOS-Freigaben zu bestätigen."
-        x:28 y:80 width:544 height:28];
-    hint.textColor = NSColor.secondaryLabelColor;
-    self.retryButton = [self button:@"Erneut verbinden" action:@selector(erneut:) x:28 y:24 width:180];
-    self.retryButton.enabled = NO;
-    [self button:@"Fernwartung beenden" action:@selector(beenden:) x:352 y:24 width:220];
+    [self buildWindow];
     [self.window makeKeyAndOrderFront:nil];
     [self permissions];
     self.permissionsTimer = [NSTimer scheduledTimerWithTimeInterval:2 target:self
@@ -135,29 +152,141 @@ static NSString *const Produkt = @"Ferwartung | ZOOMsoft GmbH";
     [self start];
 }
 
-- (void)permissions {
-    BOOL screen = CGPreflightScreenCaptureAccess();
-    BOOL input = AXIsProcessTrusted();
-    self.screenStatus.stringValue = screen ? @"Bildschirmaufnahme: freigegeben" : @"Bildschirmaufnahme: noch erlauben";
-    self.inputStatus.stringValue = input ? @"Bedienung: freigegeben" : @"Bedienung: noch erlauben";
-    self.screenStatus.textColor = screen ? NSColor.secondaryLabelColor : NSColor.systemOrangeColor;
-    self.inputStatus.textColor = input ? NSColor.secondaryLabelColor : NSColor.systemOrangeColor;
+- (void)buildWindow {
+    self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 600, 464)
+        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
+        backing:NSBackingStoreBuffered defer:NO];
+    self.window.title = Produkt;
+    self.window.delegate = self;
+    self.window.releasedWhenClosed = NO;
+    self.window.restorable = NO;
+    [self.window center];
+    NSImageView *logo = [[NSImageView alloc] initWithFrame:NSMakeRect(28, 342, 90, 90)];
+    logo.image = NSApp.applicationIconImage;
+    logo.imageScaling = NSImageScaleProportionallyUpOrDown;
+    [self.window.contentView addSubview:logo];
+    NSTextField *title = [self label:Produkt x:140 y:390 width:438 height:35];
+    title.font = [NSFont boldSystemFontOfSize:21];
+    [self label:@"Die Fernwartung ist aktiv, solange dieses Fenster geöffnet ist.\nSchließen beendet die Verbindung."
+        x:140 y:343 width:430 height:44];
+    self.status = [self label:@"Verbindung wird aufgebaut …" x:28 y:294 width:540 height:30];
+    self.status.font = [NSFont boldSystemFontOfSize:17];
+    NSString *computer = [NSHost currentHost].localizedName ?: [NSProcessInfo processInfo].hostName;
+    [self label:[@"Rechner: " stringByAppendingString:computer] x:28 y:266 width:540 height:22];
+    self.screenSwitch = [self permissionSwitch:@"Bildschirmaufnahme" action:@selector(bildschirm:) y:212];
+    self.screenStatus = [self permissionStatusAt:212];
+    self.inputSwitch = [self permissionSwitch:@"Bedienung" action:@selector(bedienung:) y:168];
+    self.inputStatus = [self permissionStatusAt:168];
+    self.fileSwitch = [self permissionSwitch:@"Dateiübertragung" action:@selector(dateien:) y:124];
+    self.fileStatus = [self permissionStatusAt:124];
+    self.fileSwitch.toolTip = @"Öffnet „Festplattenvollzugriff“. Die Anzeige prüft den Zugriff auf Schreibtisch, Dokumente und Downloads; weitere Ordner können eigene Freigaben benötigen.";
+    self.permissionHint = [self label:@"Freigaben in den Systemeinstellungen ein- oder ausschalten.\nNach einer Änderung kann ein Neustart der App nötig sein."
+        x:28 y:72 width:544 height:38];
+    self.permissionHint.textColor = NSColor.secondaryLabelColor;
+    self.retryButton = [self button:@"Erneut verbinden" action:@selector(erneut:) x:28 y:24 width:180];
+    self.retryButton.enabled = NO;
+    [self button:@"Fernwartung beenden" action:@selector(beenden:) x:352 y:24 width:220];
 }
 
-- (void)bildschirm:(id)sender {
-    (void)sender;
-    if (!CGPreflightScreenCaptureAccess()) { (void)CGRequestScreenCaptureAccess(); }
-    [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:
-        @"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"]];
+- (BOOL)screenPermission { return CGPreflightScreenCaptureAccess(); }
+- (BOOL)inputPermission { return AXIsProcessTrusted(); }
+
+- (void)showPermission:(BOOL)allowed control:(NSSwitch *)control label:(NSTextField *)label {
+    control.state = allowed ? NSControlStateValueOn : NSControlStateValueOff;
+    label.stringValue = allowed ? @"Ein" : @"Aus";
+    label.textColor = allowed ? NSColor.secondaryLabelColor : NSColor.systemOrangeColor;
+}
+
+- (void)permissions {
+    if (!self.window || self.quitting) { return; }
+    [self showPermission:[self screenPermission] control:self.screenSwitch label:self.screenStatus];
+    [self showPermission:[self inputPermission] control:self.inputSwitch label:self.inputStatus];
+    [self showFileAccess];
+    if (NSApp.isActive && self.fileCheckRequested && !self.waitingForFileSettings) { [self checkFiles]; }
+}
+
+- (void)showFileAccess {
+    [self showPermission:self.fileAccess == ZS_DATEIEN_EIN control:self.fileSwitch label:self.fileStatus];
+    if (self.fileAccess == ZS_DATEIEN_UNBEKANNT) {
+        self.fileStatus.stringValue = @"Prüfen";
+        self.fileStatus.toolTip = @"Der Dateizugriff wurde noch nicht bestätigt. Öffnen Sie die Freigabe über den Schalter.";
+    } else {
+        self.fileStatus.toolTip = @"Zugriff auf vorhandene Standardordner: Schreibtisch, Dokumente und Downloads. Dies ist keine Zusage für alle Dateien des Macs.";
+    }
+}
+
+- (void)checkFiles {
+    if (self.checkingFiles || self.quitting) { return; }
+    self.checkingFiles = YES;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        @autoreleasepool {
+            NSFileManager *manager = [NSFileManager defaultManager];
+            NSURL *desktop = [manager URLsForDirectory:NSDesktopDirectory inDomains:NSUserDomainMask].firstObject;
+            NSURL *documents = [manager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+            NSURL *downloads = [manager URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask].firstObject;
+            const char *paths[] = { desktop.fileSystemRepresentation, documents.fileSystemRepresentation,
+                                   downloads.fileSystemRepresentation };
+            ZSDateizugriff access = zs_dateizugriff(paths, sizeof(paths) / sizeof(paths[0]));
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self.checkingFiles = NO;
+                if (!self.quitting) { self.fileAccess = access; [self showFileAccess]; }
+            });
+        }
+    });
+}
+
+- (void)requestScreenPermission { (void)CGRequestScreenCaptureAccess(); }
+
+- (void)requestInputPermission {
+    NSDictionary *options = @{ (__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES };
+    (void)AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
+}
+
+- (BOOL)openSettingsURL:(NSURL *)url { return [[NSWorkspace sharedWorkspace] openURL:url]; }
+
+- (void)openPrivacySettings:(NSString *)anchor {
+    NSString *modern = [@"x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?" stringByAppendingString:anchor];
+    NSString *legacy = [@"x-apple.systempreferences:com.apple.preference.security?" stringByAppendingString:anchor];
+    if (![self openSettingsURL:[NSURL URLWithString:modern]] &&
+        ![self openSettingsURL:[NSURL URLWithString:legacy]]) {
+        self.waitingForFileSettings = NO;
+        self.permissionHint.stringValue = @"Öffnen Sie die Systemeinstellungen und dort „Datenschutz & Sicherheit“, um die Freigabe zu ändern.";
+    }
+}
+
+- (void)bildschirm:(NSSwitch *)sender {
+    BOOL enable = sender.state == NSControlStateValueOn;
+    [self permissions]; // The click does not grant or revoke a macOS permission.
+    if (enable && ![self screenPermission]) { [self requestScreenPermission]; }
+    [self openPrivacySettings:@"Privacy_ScreenCapture"];
     [self permissions];
 }
 
-- (void)bedienung:(id)sender {
+- (void)bedienung:(NSSwitch *)sender {
+    BOOL enable = sender.state == NSControlStateValueOn;
+    [self permissions];
+    if (enable && ![self inputPermission]) { [self requestInputPermission]; }
+    [self openPrivacySettings:@"Privacy_Accessibility"];
+    [self permissions];
+}
+
+- (void)rememberFileCheck {
+    self.fileCheckRequested = YES;
+    // Remember permission to check, never a purported macOS grant.
+    [[NSUserDefaults standardUserDefaults] setBool:YES forKey:DateipruefungAngefordert];
+}
+
+- (void)dateien:(NSSwitch *)sender {
     (void)sender;
-    NSDictionary *options = @{ (__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES };
-    (void)AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
-    [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:
-        @"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"]];
+    [self rememberFileCheck];
+    self.waitingForFileSettings = YES;
+    [self showFileAccess];
+    [self openPrivacySettings:@"Privacy_AllFiles"];
+}
+
+- (void)applicationDidBecomeActive:(NSNotification *)notification {
+    (void)notification;
+    self.waitingForFileSettings = NO;
     [self permissions];
 }
 
