@@ -4,11 +4,20 @@
 #import "Assistant.m"
 #undef main
 
+// Intercept actual permission-request APIs in this test executable. The first
+// click must open Settings even when macOS has never registered the app.
+static NSUInteger screenRequests = 0;
+static NSUInteger inputRequests = 0;
+bool CGRequestScreenCaptureAccess(void) { ++screenRequests; return false; }
+Boolean AXIsProcessTrustedWithOptions(CFDictionaryRef options) {
+    (void)options;
+    ++inputRequests;
+    return false;
+}
+
 @interface TestAssistant : Assistant
 @property(nonatomic, assign) BOOL screenAllowed;
 @property(nonatomic, assign) BOOL inputAllowed;
-@property(nonatomic, assign) NSUInteger screenRequests;
-@property(nonatomic, assign) NSUInteger inputRequests;
 @property(nonatomic, assign) BOOL settingsUnavailable;
 @property(nonatomic, strong) NSMutableArray<NSURL *> *openedURLs;
 @property(nonatomic, assign) NSUInteger dialogs;
@@ -17,8 +26,6 @@
 @implementation TestAssistant
 - (BOOL)screenPermission { return self.screenAllowed; }
 - (BOOL)inputPermission { return self.inputAllowed; }
-- (void)requestScreenPermission { ++self.screenRequests; }
-- (void)requestInputPermission { ++self.inputRequests; }
 - (BOOL)screenPermissionKnown { return YES; }
 - (void)refreshScreenPermission { /* Fresh-process polling is tested separately. */ }
 - (void)presentPrivacyDialog:(NSString *)anchor enabling:(BOOL)enable completion:(void (^)(BOOL))completion {
@@ -49,7 +56,7 @@ int main(int argc, const char *argv[]) {
         [app buildWindow];
         [app permissions];
         [app applicationDidBecomeActive:[NSNotification notificationWithName:NSApplicationDidBecomeActiveNotification object:application]];
-        check(app.openedURLs.count == 0 && app.screenRequests == 0 && app.inputRequests == 0,
+        check(app.openedURLs.count == 0 && screenRequests == 0 && inputRequests == 0,
               @"Launch and activation do not request consent or open Settings");
         check([app.window.title isEqualToString:@"Fernwartung | ZOOMsoft GmbH"], @"Corrected window title");
         check(app.screenSwitch.state == NSControlStateValueOff && [app.screenStatus.stringValue isEqualToString:@"Aus"], @"Screen denied");
@@ -59,12 +66,12 @@ int main(int argc, const char *argv[]) {
         NSUInteger before = app.openedURLs.count;
         app.screenSwitch.state = NSControlStateValueOn;
         [app.screenSwitch sendAction:app.screenSwitch.action to:app.screenSwitch.target];
-        check(app.screenRequests == 1, @"First screen enable registers the missing app through macOS");
-        check(app.openedURLs.count == before && app.dialogs == 0, @"Native registration request has no competing Settings or app dialog");
-        check(app.screenSwitch.state == NSControlStateValueOff, @"Registration request does not claim authorization");
+        check(screenRequests == 0, @"First screen enable never requests native registration or consent");
+        check(app.openedURLs.count == before + 1 && app.dialogs == 0, @"First screen enable opens Settings directly without a dialog");
+        check(app.screenSwitch.state == NSControlStateValueOff, @"Opening Settings does not claim authorization");
         app.screenSwitch.state = NSControlStateValueOn;
         [app.screenSwitch sendAction:app.screenSwitch.action to:app.screenSwitch.target];
-        check(app.openedURLs.count == before + 1 && app.screenRequests == 1, @"Repeated screen enable opens Settings without repeating registration");
+        check(app.openedURLs.count == before + 2 && screenRequests == 0, @"Repeated screen enable also opens Settings without a request");
         check([app.openedURLs.lastObject.absoluteString hasSuffix:@"?Privacy_ScreenCapture"], @"Screen settings route");
         check(app.screenSwitch.state == NSControlStateValueOff, @"Opening Settings does not claim a screen grant");
         app.screenAllowed = YES;
@@ -76,7 +83,7 @@ int main(int argc, const char *argv[]) {
         check(app.openedURLs.count == before + 1 && [app.openedURLs.lastObject.absoluteString hasSuffix:@"?Privacy_ScreenCapture"],
               @"Screen off immediately opens the same Settings page");
         check(app.screenSwitch.state == NSControlStateValueOn, @"Screen grant remains honest until revoked in macOS");
-        check(app.screenRequests == 1, @"Screen off does not request new authorization");
+        check(screenRequests == 0, @"Screen off does not request authorization");
 
         before = app.openedURLs.count;
         app.inputSwitch.state = NSControlStateValueOn;
@@ -99,15 +106,15 @@ int main(int argc, const char *argv[]) {
         check(app.openedURLs.count == before + 1 && [app.openedURLs.lastObject.absoluteString hasSuffix:@"?Privacy_AllFiles"],
               @"File Settings button opens Full Disk Access directly");
         check([app.permissionHint.stringValue isEqualToString:hintBeforeFiles], @"File button adds no obsolete explanation");
-        check(app.screenRequests == 1 && app.inputRequests == 0 && app.dialogs == 0,
-              @"Only the necessary screen registration request is used");
+        check(screenRequests == 0 && inputRequests == 0 && app.dialogs == 0,
+              @"All permission controls work without consent requests or dialogs");
 
         app.settingsUnavailable = YES;
         before = app.openedURLs.count;
         [app.fileSettingsButton sendAction:app.fileSettingsButton.action to:app.fileSettingsButton.target];
         check(app.openedURLs.count == before + 2, @"Legacy settings URL fallback requires no extra dialog");
         check([app.permissionHint.stringValue containsString:@"Datenschutz & Sicherheit"], @"Visible manual fallback if Settings cannot open");
-        check(app.screenRequests == 1 && app.inputRequests == 0 && app.dialogs == 0, @"Failed launch adds no permission dialogs");
+        check(screenRequests == 0 && inputRequests == 0 && app.dialogs == 0, @"Failed launch adds no permission dialogs");
 
         TestAssistant *authorized = [[TestAssistant alloc] init];
         authorized.screenAllowed = YES;
@@ -115,7 +122,7 @@ int main(int argc, const char *argv[]) {
         [authorized buildWindow];
         authorized.screenSwitch.state = NSControlStateValueOn;
         [authorized.screenSwitch sendAction:authorized.screenSwitch.action to:authorized.screenSwitch.target];
-        check(authorized.screenRequests == 0 && authorized.openedURLs.count == 1,
+        check(screenRequests == 0 && authorized.openedURLs.count == 1,
               @"An existing screen grant opens Settings directly after a fresh launch");
 
         before = app.openedURLs.count;

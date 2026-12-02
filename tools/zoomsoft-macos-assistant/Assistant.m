@@ -34,7 +34,6 @@ typedef NS_ENUM(NSInteger, ZSScreenState) {
 @property(nonatomic, assign) BOOL quitting;
 @property(nonatomic, assign) BOOL connected;
 @property(nonatomic, assign) ZSScreenState screenState;
-@property(nonatomic, assign) BOOL screenRequestIssued;
 @property(nonatomic, copy) NSString *sessionError;
 - (void)start;
 - (void)permissions;
@@ -45,7 +44,6 @@ typedef NS_ENUM(NSInteger, ZSScreenState) {
 - (BOOL)screenPermission;
 - (BOOL)screenPermissionKnown;
 - (BOOL)inputPermission;
-- (void)requestScreenPermission;
 - (void)showScreenPermission;
 - (void)refreshScreenPermission;
 - (NSTask *)makeScreenProbeTask;
@@ -193,8 +191,6 @@ typedef NS_ENUM(NSInteger, ZSScreenState) {
 - (BOOL)screenPermissionKnown { return self.screenState != ZSScreenUnknown; }
 - (BOOL)inputPermission { return AXIsProcessTrusted(); }
 
-- (void)requestScreenPermission { (void)CGRequestScreenCaptureAccess(); }
-
 - (void)showPermission:(BOOL)allowed control:(NSSwitch *)control label:(NSTextField *)label {
     control.state = allowed ? NSControlStateValueOn : NSControlStateValueOff;
     label.stringValue = allowed ? @"Ein" : @"Aus";
@@ -297,17 +293,10 @@ typedef NS_ENUM(NSInteger, ZSScreenState) {
 }
 
 - (void)bildschirm:(id)sender {
+    (void)sender;
     if (self.quitting) { return; }
-    NSSwitch *control = sender;
-    if (control.state == NSControlStateValueOn && [self screenPermissionKnown] && ![self screenPermission] && !self.screenRequestIssued) {
-        // Opening Settings alone does not register this app with Screen Recording.
-        // Let macOS own the first request and its Settings button; do not open a
-        // competing Settings window while its consent dialog may be visible.
-        self.screenRequestIssued = YES;
-        [self requestScreenPermission];
-        [self permissions];
-        return;
-    }
+    // A native request also registers missing apps, but triggers the system
+    // consent alert. Use Settings directly on every click, including the first.
     [self openPrivacySettings:@"Privacy_ScreenCapture"];
     [self permissions];
 }
