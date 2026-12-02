@@ -34,6 +34,7 @@ typedef NS_ENUM(NSInteger, ZSScreenState) {
 @property(nonatomic, assign) BOOL quitting;
 @property(nonatomic, assign) BOOL connected;
 @property(nonatomic, assign) ZSScreenState screenState;
+@property(nonatomic, assign) BOOL screenRequestIssued;
 @property(nonatomic, copy) NSString *sessionError;
 - (void)start;
 - (void)permissions;
@@ -293,10 +294,18 @@ typedef NS_ENUM(NSInteger, ZSScreenState) {
 }
 
 - (void)bildschirm:(id)sender {
-    (void)sender;
     if (self.quitting) { return; }
-    // A native request also registers missing apps, but triggers the system
-    // consent alert. Use Settings directly on every click, including the first.
+    NSSwitch *control = sender;
+    if (control.state == NSControlStateValueOn && ![self screenPermission] && !self.screenRequestIssued) {
+        // Register a missing app through macOS on the deliberate enable click.
+        // The native dialog owns its Settings button; don't open a competing
+        // Settings window. Later clicks in this session open Settings directly.
+        self.screenRequestIssued = YES;
+        if (!CGRequestScreenCaptureAccess()) {
+            [self permissions];
+            return;
+        }
+    }
     [self openPrivacySettings:@"Privacy_ScreenCapture"];
     [self permissions];
 }

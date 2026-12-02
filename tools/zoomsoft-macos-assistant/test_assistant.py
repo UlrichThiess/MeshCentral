@@ -76,8 +76,8 @@ class SettingsTests(unittest.TestCase):
         info = build.app_info({"x86_64": "15.0", "arm64": "26.0"})
         for key in ("CFBundleName", "CFBundleDisplayName", "CFBundleSpokenName"):
             self.assertEqual(info[key], "Fernwartung | ZOOMsoft GmbH")
-        self.assertEqual(info["CFBundleVersion"], "1.9")
-        self.assertEqual(info["CFBundleShortVersionString"], "1.9")
+        self.assertEqual(info["CFBundleVersion"], "1.10")
+        self.assertEqual(info["CFBundleShortVersionString"], "1.10")
         self.assertEqual(info["CFBundleIdentifier"], "de.zoomsoft.fernwartung.assistant")
         self.assertIn("displayName=Fernwartung | ZOOMsoft GmbH\n", build.connection_settings(self.source))
 

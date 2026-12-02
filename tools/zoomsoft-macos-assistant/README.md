@@ -19,7 +19,7 @@ Socket wird vor dem Start entfernt; fremde Dateien werden nicht überschrieben.
 Die Statusanzeige liest Agentenausgaben sofort und erkennt die bestätigte
 Verbindung auch ohne die optionale Debugmeldung „Authentication Complete…“.
 
-Version **1.9** fragt den Status der Bildschirmaufnahme regelmäßig in einem
+Version **1.10** fragt den Status der Bildschirmaufnahme regelmäßig in einem
 jeweils frischen Prozess derselben signierten App ab. So wird die Anzeige nicht
 aus dem zwischengespeicherten Status des Hauptprozesses gespeist. Die Abfrage ist
 rein lesend und läuft auch, während die Systemeinstellungen im Vordergrund sind.
@@ -29,10 +29,12 @@ Der bisherige Ordnerzugriff konnte den Schalter „Festplattenvollzugriff“ nic
 verlässlich abbilden. Die missverständliche Anzeige und die hierfür verwendete
 Ordnerprüfung sind entfernt. Der Button öffnet die Freigabe direkt.
 
-Version **1.9** öffnet die Bildschirmaufnahme-Einstellungen auch beim ersten
-Klick direkt. Der bisherige Aufruf von `CGRequestScreenCaptureAccess()` ist aus
-der Oberfläche entfernt, damit keine initiale macOS-Freigabemeldung ausgelöst wird.
-Bedienung öffnet ihre Einstellungsseite ebenfalls bei Ein und Aus direkt.
+Version **1.10** registriert die App beim ersten bewussten Einschalten der
+Bildschirmaufnahme wieder automatisch über `CGRequestScreenCaptureAccess()`.
+Damit entfällt das manuelle Hinzufügen über „+“. macOS kann dabei einmalig seinen
+Freigabedialog zeigen. Auch „Nicht erlauben“ lässt den Listeneintrag bestehen;
+die Freigabe bleibt dann ausgeschaltet. Ein eigener Hinweisdialog erscheint nicht.
+Bedienung öffnet ihre Einstellungsseite weiterhin bei Ein und Aus direkt.
 
 Weder App-Start noch Statusaktualisierung fordern Freigaben an oder öffnen die
 Systemeinstellungen. Der eingebettete Agent stellt beim Verbindungsstart keine
@@ -40,8 +42,8 @@ eigenen Freigabeanfragen mehr.
 
 Der in Version 1.3 korrigierte Name **Fernwartung | ZOOMsoft GmbH** bleibt erhalten.
 Die Oberfläche bietet zwei Schalter und den Dateiübertragungsbutton. Die Bundle-ID
-bleibt ebenfalls erhalten, damit
-Geräteidentität und Freigaben weiter zugeordnet werden können.
+bleibt ebenfalls erhalten, damit Geräteidentität und Freigaben weiter zugeordnet
+werden können.
 
 Das Sitzungsprotokoll bleibt entfernt. Eine vorhandene `sitzung.log` aus Version
 1.1 wird weiterhin beim nächsten Sitzungsstart gelöscht.
@@ -69,7 +71,7 @@ Aus dem Repository-Stamm auf dem Mac ausführen:
 
 ```bash
 bash tools/zoomsoft-macos-assistant/Erstellen.command \
-  --ausgabe "$HOME/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.9"
+  --ausgabe "$HOME/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.10"
 ```
 
 Bei einem weiteren Build einen neuen Ausgabeordner angeben. Standardvorlage ist
@@ -99,7 +101,7 @@ ein angeheftetes Notarisierungsticket für den Offline-Start.
 Ergebnis:
 
 ```text
-~/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.9/Fernwartung-ZOOMsoft-GmbH.dmg
+~/Downloads/ZOOMsoft-Fernwartung-Ergebnis-1.10/Fernwartung-ZOOMsoft-GmbH.dmg
 ```
 
 Zusätzlich entstehen eine SHA-256-Prüfsumme und ein Erstellungsbericht. Die
@@ -133,19 +135,24 @@ Zeitwächter beendet hängende Abfragen. Beim Beenden der App wird eine laufende
 Statusabfrage gestoppt. Tests mit wechselnden Fixture-Ergebnissen prüfen den
 Wechsel Ein → Aus → Ein und die Behandlung von Fehlern und Zeitüberschreitungen.
 
-Bildschirmaufnahme und Bedienung öffnen bei jeder Betätigung ausschließlich die
-passende Einstellungsseite, auch beim ersten Klick und bei unbekanntem Status.
-Dabei wird kein `CGRequestScreenCaptureAccess()` aufgerufen und kein eigener
-Hinweisdialog angezeigt.
+Beim ersten Einschalten der Bildschirmaufnahme ohne bestätigte Freigabe ruft
+die Oberfläche `CGRequestScreenCaptureAccess()` auf. Diese Anfrage trägt die App
+in macOS ein und kann den systemeigenen Dialog anzeigen. Der Kunde kann dort
+„Systemeinstellungen öffnen“ wählen und die App freigeben. Auch beim Ablehnen
+bleibt der Eintrag ausgeschaltet bestehen; er muss nicht manuell angelegt werden.
+Neben dem macOS-Dialog öffnet die App kein konkurrierendes Einstellungsfenster.
 
-Ein stiller automatischer Eintrag in die Bildschirmaufnahme-Liste ist über die
-verwendeten öffentlichen APIs nicht vorgesehen. Eine neue App registriert sich
-dort durch die native Freigabeanfrage, die den unerwünschten Dialog auslösen kann.
-Um diesen Dialog zu vermeiden, muss eine dort fehlende App einmal vom Benutzer
-über **+** aus „Programme“ hinzugefügt werden. Bereits vorhandene Einträge bleiben
-erhalten. Ein Eintrag bei Bedienungshilfen oder Festplattenvollzugriff bedeutet
-nicht, dass macOS die App auch bei der Bildschirmaufnahme eingetragen hat. Die
-App versucht nicht, beim Start alle drei Listen zu befüllen.
+Die Anfrage ist auf einen bewussten Einschaltklick und einmal pro App-Sitzung
+begrenzt. Sie funktioniert auch dann, wenn die erste Statusabfrage noch nicht
+abgeschlossen ist. Eine bereits bestätigte Freigabe sowie weitere Klicks und
+das Ausschalten öffnen die Einstellungsseite direkt. Wenn der native Aufruf eine
+inzwischen erteilte Freigabe bestätigt, geht es ebenfalls direkt dorthin.
+Bedienung öffnet bei jeder Betätigung sofort ihre Einstellungsseite.
+
+Die drei Freigabelisten werden von macOS unabhängig verwaltet. Die App fordert
+beim Start keine Bildschirmfreigabe an. Die automatische Registrierung wird erst
+durch den bewussten Einschaltklick ausgelöst. Es gibt keinen zusätzlichen eigenen
+Hinweisdialog und keinen automatisierten Eingriff in die Systemeinstellungen.
 
 Die eigentliche Berechtigung wird in den Systemeinstellungen geändert. Eine
 Änderung kann für bereits laufende Bildschirmprozesse einen App-Neustart erfordern,
@@ -235,7 +242,7 @@ Auf dem Mac lokal ausführbar:
 bash tools/zoomsoft-macos-assistant/Pruefen.command
 ```
 
-**Für Version 1.9 auf deinem Mac erforderlich:** Apple-Signierung und Notarisierung
+**Für Version 1.10 auf deinem Mac erforderlich:** Apple-Signierung und Notarisierung
 sowie der vollständige Funktionstest mit den echten macOS-Freigaben und dem realen
 Agenten. Automatische Tests mit simulierten Freigaben ersetzen diesen Test nicht.
 
@@ -245,12 +252,12 @@ Vor dem Kundeneinsatz auf einem Test-Mac prüfen:
 2. App öffnen: auf dem Server muss der temporäre Client erscheinen.
 3. App-Start und Reaktivierung dürfen keine Freigabe anfordern und keine
    Systemeinstellungen öffnen. Bildschirmaufnahme bei zuvor entfernter App
-   einschalten: Sofort muss die passende Einstellungsseite ohne vorherige
-   Bildschirm-Freigabeanfrage aufgehen. Die fehlende App dort über **+** aus
-   „Programme“ hinzufügen. Danach den macOS-Schalter Ein → Aus → Ein ändern:
-   Die Anzeige muss ohne App-Neustart nachziehen.
-   Bedienung in beiden Richtungen prüfen. Dateiübertragung muss ausschließlich
-   den Einstellungsbutton zeigen; ein Klick öffnet Festplattenvollzugriff.
+   einschalten: macOS muss die App automatisch in seine Freigabeliste aufnehmen.
+   Den Systemdialog einmal ablehnen und den ausgeschalteten Listeneintrag prüfen.
+   Ein weiterer Einschaltklick muss direkt die Systemeinstellungen öffnen.
+   Danach den macOS-Schalter Ein → Aus → Ein ändern: Die Anzeige muss ohne
+   App-Neustart nachziehen. Bedienung in beiden Richtungen prüfen.
+   Dateiübertragung zeigt weiterhin den Einstellungsbutton für Festplattenvollzugriff.
 4. Bildschirmaufnahme, Bedienung und Dateizugriff erlauben, gegebenenfalls App neu starten.
    Bildschirm, Maus, Tastatur und Dateiübertragungen aus Schreibtisch, Dokumenten
    und Downloads sowie Wiederverbindung nach Netzunterbrechung testen. Freigaben
